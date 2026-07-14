@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-usage-location",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "usageLocation"
+  ],
+  "valuePath": "usageLocation",
+  "ruleProperty": "usageLocation",
+  "nameSegment": "usage-location",
+  "descriptionPrefix": "Usage Location Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 50,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

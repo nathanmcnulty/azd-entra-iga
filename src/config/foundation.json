@@ -1,0 +1,14 @@
+{
+  "defaultProfiles": [
+    "starter-core"
+  ],
+  "requiredGraphApplicationPermissions": [
+    "Application.ReadWrite.All",
+    "AppRoleAssignment.ReadWrite.All",
+    "EntitlementManagement.ReadWrite.All",
+    "Group.ReadWrite.All",
+    "GroupMember.Read.All",
+    "User.Read.All"
+  ],
+  "secureAppPoliciesEnabledByDefault": false
+}

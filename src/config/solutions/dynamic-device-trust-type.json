@@ -1,0 +1,19 @@
+{
+  "id": "dynamic-device-trust-type",
+  "kind": "attribute-group",
+  "objectType": "device",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "trustType"
+  ],
+  "valuePath": "trustType",
+  "ruleProperty": "deviceTrustType",
+  "nameSegment": "device-trust-type",
+  "descriptionPrefix": "Device Trust Type Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 10,
+  "requiredGraphApplicationPermissions": [
+    "Device.Read.All"
+  ],
+  "enableAccessPackageSync": false
+}

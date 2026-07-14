@@ -1,0 +1,121 @@
+{
+  "scenarios": [
+    {
+      "id": "maintenance-webhook",
+      "displayName": "Webhook-driven maintenance reconcile",
+      "description": "Logic App scaffold that accepts a webhook from group membership change automation and posts a maintenance run to the reconcile endpoint.",
+      "supportedSolutionKinds": [
+        "secure-app-package",
+        "bridge-attribute-group"
+      ],
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "parameters": {
+          "functionUrl": {
+            "type": "String"
+          },
+          "functionKey": {
+            "type": "SecureString"
+          },
+          "solutionIds": {
+            "type": "Array",
+            "defaultValue": []
+          }
+        },
+        "triggers": {
+          "When_membership_change_is_posted": {
+            "type": "Request",
+            "kind": "Http"
+          }
+        },
+        "actions": {
+          "Invoke_reconcile_maintenance": {
+            "type": "Http",
+            "inputs": {
+              "method": "POST",
+              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile?code=', parameters('functionKey'))}",
+              "headers": {
+                "Content-Type": "application/json"
+              },
+              "body": {
+                "executionMode": "maintenance",
+                "solutionIds": "@parameters('solutionIds')",
+                "event": "@triggerBody()"
+              }
+            },
+            "runAfter": {}
+          }
+        },
+        "outputs": {}
+      },
+      "parameterHints": {
+        "functionUrl": "Function app root URL, for example https://func-example.azurewebsites.net",
+        "functionKey": "Function key for the reconcileHttp trigger",
+        "solutionIds": [
+          "secure-app-azure-cli"
+        ]
+      }
+    },
+    {
+      "id": "daily-discovery-reconcile",
+      "displayName": "Daily discovery reconcile",
+      "description": "Logic App scaffold that runs a discovery pass on a daily schedule so self-building group catalogs can stay warm even when timer triggers are disabled.",
+      "supportedSolutionKinds": [
+        "attribute-group",
+        "bridge-attribute-group"
+      ],
+      "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "parameters": {
+          "functionUrl": {
+            "type": "String"
+          },
+          "functionKey": {
+            "type": "SecureString"
+          },
+          "solutionIds": {
+            "type": "Array",
+            "defaultValue": []
+          }
+        },
+        "triggers": {
+          "Daily_schedule": {
+            "type": "Recurrence",
+            "recurrence": {
+              "frequency": "Day",
+              "interval": 1
+            }
+          }
+        },
+        "actions": {
+          "Invoke_reconcile_discovery": {
+            "type": "Http",
+            "inputs": {
+              "method": "POST",
+              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile?code=', parameters('functionKey'))}",
+              "headers": {
+                "Content-Type": "application/json"
+              },
+              "body": {
+                "executionMode": "discovery",
+                "solutionIds": "@parameters('solutionIds')"
+              }
+            },
+            "runAfter": {}
+          }
+        },
+        "outputs": {}
+      },
+      "parameterHints": {
+        "functionUrl": "Function app root URL, for example https://func-example.azurewebsites.net",
+        "functionKey": "Function key for the reconcileHttp trigger",
+        "solutionIds": [
+          "dynamic-country",
+          "bridge-device-compliance-state"
+        ]
+      }
+    }
+  ]
+}

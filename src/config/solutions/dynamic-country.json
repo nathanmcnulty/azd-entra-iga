@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-country",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "country"
+  ],
+  "valuePath": "country",
+  "ruleProperty": "country",
+  "nameSegment": "country",
+  "descriptionPrefix": "Country Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 50,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

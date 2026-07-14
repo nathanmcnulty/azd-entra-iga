@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-company-name",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "companyName"
+  ],
+  "valuePath": "companyName",
+  "ruleProperty": "companyName",
+  "nameSegment": "company",
+  "descriptionPrefix": "Company Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 25,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

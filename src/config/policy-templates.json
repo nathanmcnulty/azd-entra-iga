@@ -1,0 +1,58 @@
+{
+  "templates": [
+    {
+      "id": "user-self-service-manager-approval",
+      "displayName": "User self-service with manager approval",
+      "description": "Starter template for user-requested access packages that should require the requestor's manager to approve access.",
+      "supportedSolutionKinds": [
+        "secure-app-package"
+      ],
+      "settings": {
+        "requestorScope": "allMemberUsers",
+        "requestJustificationRequired": true,
+        "durationInDays": 30,
+        "canExtend": true,
+        "approval": {
+          "mode": "manager",
+          "stageTimeoutDays": 7,
+          "approverJustificationRequired": true,
+          "fallbackApproverObjectIds": []
+        },
+        "notifications": {
+          "assignmentNotificationsDisabled": false
+        },
+        "accessReview": {
+          "enabled": false
+        }
+      }
+    },
+    {
+      "id": "admin-direct-assignment",
+      "displayName": "Admin direct assignment",
+      "description": "Starter template for packages that should stay automation-driven or administrator-managed without end-user requests.",
+      "supportedSolutionKinds": [
+        "secure-app-package",
+        "attribute-group",
+        "bridge-attribute-group"
+      ],
+      "settings": {
+        "requestorScope": "none",
+        "requestJustificationRequired": false,
+        "durationInDays": 365,
+        "canExtend": true,
+        "approval": {
+          "mode": "none",
+          "stageTimeoutDays": 0,
+          "approverJustificationRequired": false,
+          "fallbackApproverObjectIds": []
+        },
+        "notifications": {
+          "assignmentNotificationsDisabled": true
+        },
+        "accessReview": {
+          "enabled": false
+        }
+      }
+    }
+  ]
+}

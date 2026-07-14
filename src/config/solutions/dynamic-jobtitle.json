@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-jobtitle",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "jobTitle"
+  ],
+  "valuePath": "jobTitle",
+  "ruleProperty": "jobTitle",
+  "nameSegment": "jobtitle",
+  "descriptionPrefix": "Job Title Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 150,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

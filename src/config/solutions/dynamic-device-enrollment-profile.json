@@ -1,0 +1,19 @@
+{
+  "id": "dynamic-device-enrollment-profile",
+  "kind": "attribute-group",
+  "objectType": "device",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "enrollmentProfileName"
+  ],
+  "valuePath": "enrollmentProfileName",
+  "ruleProperty": "enrollmentProfileName",
+  "nameSegment": "device-enrollment-profile",
+  "descriptionPrefix": "Device Enrollment Profile Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 50,
+  "requiredGraphApplicationPermissions": [
+    "Device.Read.All"
+  ],
+  "enableAccessPackageSync": false
+}

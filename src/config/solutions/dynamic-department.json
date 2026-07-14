@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-department",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "department"
+  ],
+  "valuePath": "department",
+  "ruleProperty": "department",
+  "nameSegment": "department",
+  "descriptionPrefix": "Department Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 100,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

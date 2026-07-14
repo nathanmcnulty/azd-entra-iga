@@ -1,1 +1,288 @@
-# azd-entra-iga
+# azd Entra IGA
+
+`azd-entra-iga` is an `azd`-first starter for provisioning Azure-hosted automation that creates and maintains Entra operational groups, access packages, and secure application assignments.
+
+## What this starter includes
+
+- **Azure Developer CLI + Bicep foundation** for a managed-identity-backed PowerShell Function App
+- **Configuration-driven solution catalog** with stable string `solutionId` values and optional profiles
+- **Dedicated access package catalog** with deterministic naming
+- **Operational group reconciliation** for self-building user and device attribute groups
+- **Secure app starter packages** for Azure CLI, Azure PowerShell, and Graph tools
+- **Safe reruns with `azd up`** through idempotent infra and a desired-state reconciliation engine
+
+## Architecture
+
+The starter uses the runtime that best fits each scenario:
+
+- **Native Entra dynamic groups** when Entra supports the rule directly
+- **Logic Apps first** for future small event-driven workflows and custom extensions
+- **Azure Functions** for heavier reconciliation and scheduled compare/apply operations
+
+The first milestone in this repo implements the Function-based reconciliation foundation and the starter solution catalog. Logic Apps remain a first-class pattern in the config model, but the initial code path uses the reconciler so `azd up` can safely converge state.
+
+## Solution selection
+
+Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
+
+### Environment variables
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `IGA_NAME_PREFIX` | Prefix applied to groups, access packages, and catalog names | `iga-<azd-env>` |
+| `IGA_CATALOG_DISPLAY_NAME` | Dedicated catalog display name | `<prefix>-catalog` |
+| `IGA_SOLUTION_IDS` | Comma-separated solution IDs to enable directly | empty |
+| `IGA_PROFILE_IDS` | Comma-separated profile IDs to expand into solutions | `starter-core` |
+| `IGA_RECONCILE_SCHEDULE` | Timer schedule for the reconciler | `0 */30 * * * *` |
+| `IGA_DISCOVERY_SCHEDULE` | Timer schedule for discovery-only runs | `0 0 2 * * *` |
+| `IGA_STATE_CONTAINER_NAME` | Blob container used to persist per-solution state | `iga-state` |
+| `IGA_REPORTS_CONTAINER_NAME` | Blob container used to persist latest and historical run reports | `iga-reports` |
+| `IGA_RETIREMENT_GRACE_DAYS` | Days a stale discovered value waits before it is flagged for retirement approval | `14` |
+| `IGA_GROUP_OWNER_OBJECT_IDS` | Comma-separated owner object IDs applied to managed groups | empty |
+| `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation | `[iga:do-not-manage]` |
+| `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
+| `IGA_RUN_POSTPROVISION_RECONCILE` | When `true`, the post-provision hook immediately invokes the HTTP reconcile function | `true` |
+| `IGA_LOGICAPP_SCENARIO_IDS` | Comma-separated Logic App scenarios to deploy | `maintenance-webhook,daily-discovery-reconcile` |
+
+### Built-in profile
+
+`starter-core` expands to:
+
+- `dynamic-department`
+- `dynamic-jobtitle`
+- `secure-app-azure-cli`
+- `secure-app-azure-powershell`
+- `secure-app-graph-tools`
+
+Additional optional profiles:
+
+- `user-attribute-core` for a broader self-building user catalog (`department`, `jobTitle`, `city`, `country`, `companyName`, `usageLocation`)
+- `device-attribute-core` for native Entra device groups (`deviceOwnership`, `trustType`, `operatingSystem`, `deviceCategory`, `enrollmentProfileName`)
+- `device-bridge-core` for the first Intune-backed bridge example (`bridge-device-compliance-state`)
+
+## Azure resources
+
+The Bicep foundation provisions:
+
+- resource group
+- storage account with retention/versioning and deployment-compatible access settings
+- Application Insights + Log Analytics
+- Flex Consumption plan
+- user-assigned managed identity
+- PowerShell Function App
+
+It also creates the `iga-state` and `iga-reports` blob containers used by the reconciler for persisted solution state and historical run reporting.
+
+## Discovery, maintenance, and persisted state
+
+The reconciler now supports three execution modes:
+
+- `reconcile` - run both discovery and maintenance
+- `discovery` - discover and create/update self-building group definitions without bridge writebacks
+- `maintenance` - skip native attribute discovery and only run maintenance paths such as access-package sync or bridge writeback
+
+Each non-plan run writes:
+
+- `iga-reports/latest.json` plus a timestamped copy under `iga-reports/runs/`
+- per-solution state under `iga-state/solutions/<solutionId>.json`
+
+The state records discovered values, stale values, bridge assignments, and the last successful execution mode. That gives reruns enough context to flag stale values for manual retirement after `IGA_RETIREMENT_GRACE_DAYS` instead of deleting them immediately.
+
+## Graph permissions
+
+The Function App uses a managed identity and Microsoft Graph REST through `Microsoft.Graph.Authentication` + `Invoke-MgGraphRequest`.
+
+On Linux Flex Consumption, PowerShell managed dependencies are not supported for this workload. The app vendors `Microsoft.Graph.Authentication` under `src\modules\` and imports it explicitly at runtime.
+
+The managed identity needs Microsoft Graph **application** permissions for the enabled solutions:
+
+- `Application.ReadWrite.All`
+- `AppRoleAssignment.ReadWrite.All`
+- `EntitlementManagement.ReadWrite.All`
+- `Group.ReadWrite.All`
+- `GroupMember.Read.All`
+- `User.Read.All`
+
+When you enable `device-attribute-core`, the grant script also adds:
+
+- `Device.Read.All`
+
+Use the provided script after deployment if you want to grant them from your workstation:
+
+```powershell
+pwsh .\scripts\grant-graph-permissions.ps1 -ManagedIdentityPrincipalId <principal-id>
+```
+
+If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook will attempt that step automatically during `azd up`. The grant step now resolves the selected profiles and solutions first, so optional device permissions are only requested when those solutions are enabled.
+
+## Starter solutions
+
+### Operational groups
+
+The attribute-group engine is now metadata-driven. Each solution can declare:
+
+- object type (`user` or `device`)
+- Graph select properties and value path for discovery
+- the dynamic rule property to target
+- guardrails such as `minMemberCount`, `maxDistinctValues`, and deny lists
+
+The repo currently ships these self-building user attributes:
+
+- `department`
+- `jobTitle`
+- `city`
+- `country`
+- `companyName`
+- `usageLocation`
+
+For each enabled user attribute solution, the reconciler will:
+
+- enumerate distinct attribute values from Entra
+- create one dynamic group per value
+
+The repo also ships native self-building device attributes:
+
+- `deviceOwnership`
+- `trustType`
+- `operatingSystem`
+- `deviceCategory`
+- `enrollmentProfileName`
+
+For each enabled device attribute solution, the reconciler will:
+
+- enumerate distinct device values from Entra `device` objects
+- create one dynamic device group per value
+
+These starter dynamic solutions intentionally stop at the **group foundation** layer. Dynamic groups are rule-driven, so they are not used as access-package-managed target groups in the starter config.
+
+### Intune and Defender bridge pattern
+
+Some useful attributes are **not** valid native dynamic-rule inputs even though Graph exposes them. Examples include:
+
+- Intune `managedDevices.complianceState`
+- Intune `managedDevices.deviceEnrollmentType`
+- Defender device risk, exposure, and tags
+- nested user data such as `employeeOrgData.costCenter`
+
+The recommended pattern for those scenarios is:
+
+1. discover the distinct values from Intune, Defender, or other sources
+2. normalize and filter them with the same guardrails used for native attributes
+3. write a stable marker into `device.extensionAttributes` or user extension attributes
+4. let a native Entra dynamic rule target that extension attribute
+
+That keeps the group catalog self-building while moving only the unsupported attribute calculation into automation.
+
+The repo now includes `bridge-device-compliance-state` as the first bridge example. If the tenant cannot access the Intune `managedDevices` collection, the bridge path records warnings and skips that scenario instead of failing the whole reconciliation run.
+
+### Secure application packages
+
+The secure app solutions:
+
+- create a dedicated allow-group
+- ensure the enterprise app exists in the tenant
+- require assignment on the app
+- assign the group to the app
+- add the group to the dedicated catalog
+- create an access package for that group
+
+The starter intentionally **does not create user-facing request policies** for secure app packages by default. Those policies are tenant-specific and should be added through config once the approver/requestor model is known.
+
+## Config files
+
+Runtime config is bundled with the Function App under `src\config\`:
+
+- `foundation.json` - default profiles, Graph permissions, and baseline behavior
+- `profiles.json` - profile-to-solution mapping
+- `policy-templates.json` - reusable access-package request policy scaffolds
+- `solutions\*.json` - individual solution definitions
+- `workflow-scenarios.json` - reusable Logic App workflow scaffolds
+
+Attribute-group solutions can use metadata such as:
+
+- `objectType`
+- `graphSelectProperties`
+- `valuePath`
+- `ruleProperty`
+- `minMemberCount`
+- `maxDistinctValues`
+- `allowList` / `denyList`
+
+Some solutions also include:
+
+- `recommendedPolicyTemplateIds`
+- `recommendedWorkflowScenarioIds`
+
+Those recommendations are consumed by the export scripts under `scripts\`.
+
+## Policy and Logic App scaffolds
+
+This repo now ships scaffold assets for the scenarios that should stay tenant-specific instead of being deployed automatically:
+
+- `policy-templates.json` for access-package request and approval patterns
+- `workflow-scenarios.json` for lightweight Logic App definitions that call the reconcile endpoint
+
+Export helpers:
+
+```powershell
+pwsh .\scripts\export-policy-template.ps1 -TemplateId user-self-service-manager-approval
+pwsh .\scripts\export-logicapp-scenario.ps1 -ScenarioId maintenance-webhook
+pwsh .\scripts\export-solution-blueprint.ps1 -SolutionId secure-app-azure-cli
+```
+
+`export-solution-blueprint.ps1` resolves a solution plus its recommended policy templates and Logic App scenarios, which makes it easier to selectively adopt only the examples that fit a tenant.
+
+The same workflow scenario catalog now also drives real Logic App deployments in Azure. By default, `azd up` provisions:
+
+- `maintenance-webhook` - a request-triggered Logic App that posts a `maintenance` run to the reconcile endpoint
+- `daily-discovery-reconcile` - a recurrence-triggered Logic App that posts a `discovery` run once per day
+
+Those workflows pass an empty `solutionIds` array by default, which means the Function reconciler uses the currently enabled solution/profile configuration. Clear `IGA_LOGICAPP_SCENARIO_IDS` if you do not want the Logic Apps deployed.
+
+## Safe updates with `azd up`
+
+This starter is designed so `azd up` can be the normal update path:
+
+1. Bicep updates Azure resources idempotently.
+2. The Function App deployment updates the reconciliation code and bundled config.
+3. The post-provision hook can grant missing Graph app roles and trigger an immediate reconcile.
+4. The HTTP reconcile function also supports `planOnly=true` for dry-run style reporting.
+
+That gives you one flow for first deployment, bug fixes, and incremental solution additions.
+
+The self-building guardrails are meant to keep reruns resilient:
+
+- value normalization trims and collapses whitespace before distincting
+- deny lists suppress known junk values
+- `minMemberCount` filters out one-off typos
+- `maxDistinctValues` prevents accidental group explosions for high-cardinality attributes
+
+## Usage
+
+```powershell
+azd auth login
+azd env new <environment-name>
+azd up
+```
+
+To enable only specific solutions:
+
+```powershell
+azd env set IGA_PROFILE_IDS ""
+azd env set IGA_SOLUTION_IDS "dynamic-department,secure-app-azure-cli"
+azd up
+```
+
+To enable the broader self-building user or device profiles:
+
+```powershell
+azd env set IGA_PROFILE_IDS "starter-core,user-attribute-core,device-attribute-core"
+azd up
+```
+
+To preview intended changes without applying them after deployment:
+
+```powershell
+$body = @{ planOnly = $true } | ConvertTo-Json
+az rest --method post --url "https://<functionapp>.azurewebsites.net/api/reconcile?code=<function-key>" --headers "Content-Type=application/json" --body $body
+```
