@@ -1,0 +1,20 @@
+{
+  "id": "dynamic-city",
+  "kind": "attribute-group",
+  "objectType": "user",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "city"
+  ],
+  "valuePath": "city",
+  "ruleProperty": "city",
+  "nameSegment": "city",
+  "descriptionPrefix": "City Group",
+  "minMemberCount": 2,
+  "maxDistinctValues": 100,
+  "denyList": [
+    "N/A",
+    "Unknown"
+  ],
+  "enableAccessPackageSync": false
+}

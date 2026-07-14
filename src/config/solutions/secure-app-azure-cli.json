@@ -1,0 +1,19 @@
+{
+  "id": "secure-app-azure-cli",
+  "kind": "secure-app-package",
+  "runtime": "logicapp",
+  "groupNameSegment": "allow-azure-cli",
+  "groupDescription": "Allows access to the Azure CLI application.",
+  "appId": "04b07795-8ddb-461a-bbee-02f9e1bf7b46",
+  "accessPackage": {
+    "displayName": "Allow Azure CLI",
+    "description": "Allows users to access the Azure CLI application"
+  },
+  "recommendedPolicyTemplateIds": [
+    "user-self-service-manager-approval",
+    "admin-direct-assignment"
+  ],
+  "recommendedWorkflowScenarioIds": [
+    "maintenance-webhook"
+  ]
+}

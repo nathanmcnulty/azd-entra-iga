@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": {
+      "value": "${AZURE_ENV_NAME}"
+    },
+    "location": {
+      "value": "${AZURE_LOCATION}"
+    },
+    "principalId": {
+      "value": "${AZURE_PRINCIPAL_ID}"
+    },
+    "igaNamePrefix": {
+      "value": "${IGA_NAME_PREFIX}"
+    },
+    "igaCatalogDisplayName": {
+      "value": "${IGA_CATALOG_DISPLAY_NAME}"
+    },
+    "igaSolutionIds": {
+      "value": "${IGA_SOLUTION_IDS}"
+    },
+    "igaProfileIds": {
+      "value": "${IGA_PROFILE_IDS}"
+    },
+    "igaReconcileSchedule": {
+      "value": "${IGA_RECONCILE_SCHEDULE}"
+    },
+    "igaDiscoverySchedule": {
+      "value": "${IGA_DISCOVERY_SCHEDULE}"
+    },
+    "igaStateContainerName": {
+      "value": "${IGA_STATE_CONTAINER_NAME}"
+    },
+    "igaReportsContainerName": {
+      "value": "${IGA_REPORTS_CONTAINER_NAME}"
+    },
+    "igaRetirementGraceDays": {
+      "value": "${IGA_RETIREMENT_GRACE_DAYS}"
+    },
+    "igaGroupOwnerObjectIds": {
+      "value": "${IGA_GROUP_OWNER_OBJECT_IDS}"
+    },
+    "igaDoNotManageTag": {
+      "value": "${IGA_DO_NOT_MANAGE_TAG}"
+    },
+    "igaAutoGrantGraphPermissions": {
+      "value": "${IGA_AUTO_GRANT_GRAPH_PERMISSIONS}"
+    },
+    "igaRunPostprovisionReconcile": {
+      "value": "${IGA_RUN_POSTPROVISION_RECONCILE}"
+    },
+    "igaLogicAppScenarioIds": {
+      "value": "${IGA_LOGICAPP_SCENARIO_IDS}"
+    }
+  }
+}

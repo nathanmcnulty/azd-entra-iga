@@ -1,0 +1,41 @@
+{
+  "profiles": [
+    {
+      "id": "starter-core",
+      "solutions": [
+        "dynamic-department",
+        "dynamic-jobtitle",
+        "secure-app-azure-cli",
+        "secure-app-azure-powershell",
+        "secure-app-graph-tools"
+      ]
+    },
+    {
+      "id": "user-attribute-core",
+      "solutions": [
+        "dynamic-department",
+        "dynamic-jobtitle",
+        "dynamic-city",
+        "dynamic-country",
+        "dynamic-company-name",
+        "dynamic-usage-location"
+      ]
+    },
+    {
+      "id": "device-attribute-core",
+      "solutions": [
+        "dynamic-device-ownership",
+        "dynamic-device-trust-type",
+        "dynamic-device-operating-system",
+        "dynamic-device-category",
+        "dynamic-device-enrollment-profile"
+      ]
+    },
+    {
+      "id": "device-bridge-core",
+      "solutions": [
+        "bridge-device-compliance-state"
+      ]
+    }
+  ]
+}

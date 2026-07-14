@@ -1,0 +1,35 @@
+{
+  "id": "bridge-device-compliance-state",
+  "kind": "bridge-attribute-group",
+  "objectType": "device",
+  "runtime": "automation",
+  "graphApiVersion": "v1.0",
+  "graphCollectionPath": "deviceManagement/managedDevices",
+  "graphSelectProperties": [
+    "complianceState",
+    "azureADDeviceId"
+  ],
+  "valuePath": "complianceState",
+  "targetObjectKeyPath": "azureADDeviceId",
+  "bridgeExtensionAttributeIndex": 10,
+  "ruleProperty": "extensionAttribute10",
+  "nameSegment": "device-compliance",
+  "descriptionPrefix": "Device Compliance Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 20,
+  "denyList": [
+    "unknownFutureValue"
+  ],
+  "requiredGraphApplicationPermissions": [
+    "Device.ReadWrite.All",
+    "DeviceManagementManagedDevices.Read.All"
+  ],
+  "enableAccessPackageSync": false,
+  "recommendedPolicyTemplateIds": [
+    "admin-direct-assignment"
+  ],
+  "recommendedWorkflowScenarioIds": [
+    "daily-discovery-reconcile",
+    "maintenance-webhook"
+  ]
+}

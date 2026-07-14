@@ -1,0 +1,19 @@
+{
+  "id": "dynamic-device-operating-system",
+  "kind": "attribute-group",
+  "objectType": "device",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "operatingSystem"
+  ],
+  "valuePath": "operatingSystem",
+  "ruleProperty": "deviceOSType",
+  "nameSegment": "device-os",
+  "descriptionPrefix": "Device Operating System Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 20,
+  "requiredGraphApplicationPermissions": [
+    "Device.Read.All"
+  ],
+  "enableAccessPackageSync": false
+}

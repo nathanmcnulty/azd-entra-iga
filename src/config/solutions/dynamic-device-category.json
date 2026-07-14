@@ -1,0 +1,19 @@
+{
+  "id": "dynamic-device-category",
+  "kind": "attribute-group",
+  "objectType": "device",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "deviceCategory"
+  ],
+  "valuePath": "deviceCategory",
+  "ruleProperty": "deviceCategory",
+  "nameSegment": "device-category",
+  "descriptionPrefix": "Device Category Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 40,
+  "requiredGraphApplicationPermissions": [
+    "Device.Read.All"
+  ],
+  "enableAccessPackageSync": false
+}

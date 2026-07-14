@@ -1,0 +1,19 @@
+{
+  "id": "secure-app-graph-tools",
+  "kind": "secure-app-package",
+  "runtime": "logicapp",
+  "groupNameSegment": "allow-graph-tools",
+  "groupDescription": "Allows access to Microsoft Graph PowerShell and CLI tools.",
+  "appId": "14d82eec-204b-4c2f-b7e8-296a70dab67e",
+  "accessPackage": {
+    "displayName": "Allow Graph Tools",
+    "description": "Allows users to access Microsoft Graph PowerShell and CLI tools"
+  },
+  "recommendedPolicyTemplateIds": [
+    "user-self-service-manager-approval",
+    "admin-direct-assignment"
+  ],
+  "recommendedWorkflowScenarioIds": [
+    "maintenance-webhook"
+  ]
+}

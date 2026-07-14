@@ -1,0 +1,5 @@
+{
+  "name": "azd-entra-iga-reconciler",
+  "version": "0.1.0",
+  "description": "Packaging stub for azd PowerShell Function deployment"
+}

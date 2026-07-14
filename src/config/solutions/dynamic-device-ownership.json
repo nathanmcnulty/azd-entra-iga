@@ -1,0 +1,19 @@
+{
+  "id": "dynamic-device-ownership",
+  "kind": "attribute-group",
+  "objectType": "device",
+  "runtime": "native",
+  "graphSelectProperties": [
+    "deviceOwnership"
+  ],
+  "valuePath": "deviceOwnership",
+  "ruleProperty": "deviceOwnership",
+  "nameSegment": "device-ownership",
+  "descriptionPrefix": "Device Ownership Group",
+  "minMemberCount": 1,
+  "maxDistinctValues": 10,
+  "requiredGraphApplicationPermissions": [
+    "Device.Read.All"
+  ],
+  "enableAccessPackageSync": false
+}
