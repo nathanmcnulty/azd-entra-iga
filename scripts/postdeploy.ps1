@@ -14,17 +14,27 @@ if ($env:IGA_RUN_POSTDEPLOY_RECONCILE -eq 'false') {
     return
 }
 
-$functionKey = az functionapp keys list `
-    --name $env:AZURE_FUNCTION_NAME `
-    --resource-group $env:AZURE_RESOURCE_GROUP_NAME `
-    --query functionKeys.default `
+if ($env:IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER -eq 'false') {
+    throw 'Post-deploy reconcile is enabled, but the local Azure CLI caller is excluded from the Function authorization policy. Set IGA_RUN_POSTDEPLOY_RECONCILE=false or IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER=true.'
+}
+
+$audience = if ([string]::IsNullOrWhiteSpace($env:IGA_FUNCTION_AUTH_AUDIENCE)) {
+    'https://management.azure.com/'
+}
+else {
+    $env:IGA_FUNCTION_AUTH_AUDIENCE
+}
+
+$accessToken = az account get-access-token `
+    --resource $audience `
+    --query accessToken `
     --output tsv
 
-if ([string]::IsNullOrWhiteSpace($functionKey)) {
-    throw 'Unable to retrieve a function key for the reconcile endpoint.'
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($accessToken)) {
+    throw "Unable to acquire an Azure CLI bearer token for audience '$audience'. Run 'az login' with an explicitly allowed principal."
 }
 
 $uri = "https://$($env:AZURE_FUNCTION_NAME).azurewebsites.net/api/reconcile"
 $body = @{ planOnly = $false; reason = 'postdeploy' } | ConvertTo-Json -Depth 5
-Invoke-RestMethod -Method Post -Uri $uri -Headers @{ 'x-functions-key' = $functionKey } -ContentType 'application/json' -Body $body | Out-Null
+Invoke-RestMethod -Method Post -Uri $uri -Authentication Bearer -Token (ConvertTo-SecureString $accessToken -AsPlainText -Force) -ContentType 'application/json' -Body $body | Out-Null
 Write-Host 'Triggered post-deploy reconcile.'

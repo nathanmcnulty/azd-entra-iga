@@ -26,6 +26,7 @@
     "IGA_DO_NOT_MANAGE_TAG": "[iga:do-not-manage]",
     "IGA_AUTO_GRANT_GRAPH_PERMISSIONS": "false",
     "IGA_RUN_POSTDEPLOY_RECONCILE": "true",
+    "IGA_FUNCTION_AUTH_AUDIENCE": "https://management.azure.com/",
     "IGA_ENABLE_DELETE_LOCK": "true",
     "IGA_LOGICAPP_SCENARIO_IDS": "maintenance-webhook,daily-discovery-reconcile"
   }
