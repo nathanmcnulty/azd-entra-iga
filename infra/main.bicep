@@ -47,7 +47,7 @@ param igaProfileIds string = 'starter-core'
 param igaReconcileSchedule string = '0 */30 * * * *'
 
 @description('NCRONTAB schedule used by the discovery timer.')
-param igaDiscoverySchedule string = '0 0 2 * * *'
+param igaDiscoverySchedule string = '0 10 2 * * *'
 
 @description('Blob container name used for persistent state.')
 param igaStateContainerName string = 'iga-state'
@@ -61,14 +61,20 @@ param igaRetirementGraceDays string = '14'
 @description('Comma-separated directory object IDs that should be assigned as owners to managed groups.')
 param igaGroupOwnerObjectIds string = ''
 
+@description('Comma-separated directory object IDs added idempotently to every secure administrative-tool allow-group. Existing members are never removed.')
+param igaSecureAppBootstrapMemberObjectIds string = ''
+
 @description('Description marker that causes an existing group to be excluded from automated management.')
 param igaDoNotManageTag string = '[iga:do-not-manage]'
 
 @description('Whether the post-provision hook should try to grant Graph app permissions to the managed identity.')
 param igaAutoGrantGraphPermissions string = 'false'
 
-@description('Whether the post-provision hook should invoke the HTTP reconcile endpoint after deployment.')
-param igaRunPostprovisionReconcile string = 'true'
+@description('Whether the post-deploy hook should invoke the HTTP reconcile endpoint after application deployment.')
+param igaRunPostdeployReconcile string = 'true'
+
+@description('Whether to protect the resource group with a CanNotDelete lock. Disable before azd down.')
+param igaEnableDeleteLock bool = true
 
 @description('Comma-separated Logic App workflow scenario IDs to deploy.')
 param igaLogicAppScenarioIds string = 'maintenance-webhook,daily-discovery-reconcile'
@@ -210,7 +216,7 @@ module api './app/api.bicep' = {
       IGA_PROFILE_IDS: igaProfileIds
       IGA_RECONCILE_SCHEDULE: igaReconcileSchedule
       IGA_AUTO_GRANT_GRAPH_PERMISSIONS: igaAutoGrantGraphPermissions
-      IGA_RUN_POSTPROVISION_RECONCILE: igaRunPostprovisionReconcile
+      IGA_RUN_POSTDEPLOY_RECONCILE: igaRunPostdeployReconcile
       IGA_MANAGED_IDENTITY_PRINCIPAL_ID: managedIdentity.outputs.principalId
       IGA_MANAGED_IDENTITY_CLIENT_ID: managedIdentity.outputs.clientId
       IGA_DISCOVERY_SCHEDULE: igaDiscoverySchedule
@@ -219,6 +225,7 @@ module api './app/api.bicep' = {
       IGA_REPORTS_CONTAINER_NAME: igaReportsContainerName
       IGA_RETIREMENT_GRACE_DAYS: igaRetirementGraceDays
       IGA_GROUP_OWNER_OBJECT_IDS: igaGroupOwnerObjectIds
+      IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS: igaSecureAppBootstrapMemberObjectIds
       IGA_DO_NOT_MANAGE_TAG: igaDoNotManageTag
       DISCOVERY_TIMER_SCHEDULE: igaDiscoverySchedule
       TIMER_SCHEDULE: igaReconcileSchedule
@@ -249,7 +256,7 @@ module rbac './app/rbac.bicep' = {
   }
 }
 
-module deleteLock './app/delete-lock.bicep' = {
+module deleteLock './app/delete-lock.bicep' = if (igaEnableDeleteLock) {
   name: 'deleteLock'
   scope: rg
 }

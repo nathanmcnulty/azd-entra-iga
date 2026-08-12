@@ -41,14 +41,20 @@
     "igaGroupOwnerObjectIds": {
       "value": "${IGA_GROUP_OWNER_OBJECT_IDS}"
     },
+    "igaSecureAppBootstrapMemberObjectIds": {
+      "value": "${IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS}"
+    },
     "igaDoNotManageTag": {
       "value": "${IGA_DO_NOT_MANAGE_TAG}"
     },
     "igaAutoGrantGraphPermissions": {
       "value": "${IGA_AUTO_GRANT_GRAPH_PERMISSIONS}"
     },
-    "igaRunPostprovisionReconcile": {
-      "value": "${IGA_RUN_POSTPROVISION_RECONCILE}"
+    "igaRunPostdeployReconcile": {
+      "value": "${IGA_RUN_POSTDEPLOY_RECONCILE}"
+    },
+    "igaEnableDeleteLock": {
+      "value": "${IGA_ENABLE_DELETE_LOCK=true}"
     },
     "igaLogicAppScenarioIds": {
       "value": "${IGA_LOGICAPP_SCENARIO_IDS}"

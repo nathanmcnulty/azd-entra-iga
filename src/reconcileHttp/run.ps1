@@ -82,24 +82,25 @@ try {
     $executionMode = 'reconcile'
 
     if ($null -ne $payload) {
-        if ($payload.PSObject.Properties.Name -contains 'planOnly') {
+        if ($null -ne $payload.PSObject.Properties['planOnly']) {
             $planOnly = [bool]$payload.planOnly
         }
 
-        if ($payload.PSObject.Properties.Name -contains 'solutionIds' -and $null -ne $payload.solutionIds) {
+        if ($null -ne $payload.PSObject.Properties['solutionIds'] -and $null -ne $payload.solutionIds) {
             $solutionIds = @($payload.solutionIds)
         }
 
-        if ($payload.PSObject.Properties.Name -contains 'executionMode' -and -not [string]::IsNullOrWhiteSpace([string]$payload.executionMode)) {
+        if ($null -ne $payload.PSObject.Properties['executionMode'] -and -not [string]::IsNullOrWhiteSpace([string]$payload.executionMode)) {
             $executionMode = [string]$payload.executionMode
         }
     }
 
     $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
     $body = $report | ConvertTo-Json -Depth 20
+    $statusCode = if ($report.status -eq 'partial-failure') { [HttpStatusCode]::MultiStatus } else { [HttpStatusCode]::OK }
 
     Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
-        StatusCode = [HttpStatusCode]::OK
+        StatusCode = $statusCode
         Headers = @{
             'Content-Type' = 'application/json'
         }
@@ -107,14 +108,14 @@ try {
     })
 }
 catch {
+    $errorId = [guid]::NewGuid().ToString('N')
     $errorBody = @{
-        error = $_.Exception.Message
-        details = $_.Exception.ToString()
-        scriptStackTrace = $_.ScriptStackTrace
-        positionMessage = $_.InvocationInfo.PositionMessage
+        error = 'reconciliation_failed'
+        errorId = $errorId
+        message = 'The reconciliation request failed. Review Function logs using the errorId.'
     } | ConvertTo-Json -Depth 20
 
-    Write-Host $_.Exception.ToString()
+    Write-Error "Reconciliation errorId=$errorId`: $($_.Exception.ToString())" -ErrorAction Continue
 
     Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
         StatusCode = [HttpStatusCode]::InternalServerError

@@ -34,9 +34,10 @@
             "type": "Http",
             "inputs": {
               "method": "POST",
-              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile?code=', parameters('functionKey'))}",
+              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile')}",
               "headers": {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-functions-key": "@parameters('functionKey')"
               },
               "body": {
                 "executionMode": "maintenance",
@@ -44,7 +45,12 @@
                 "event": "@triggerBody()"
               }
             },
-            "runAfter": {}
+            "runAfter": {},
+            "runtimeConfiguration": {
+              "secureData": {
+                "properties": ["inputs", "outputs"]
+              }
+            }
           }
         },
         "outputs": {}
@@ -94,16 +100,22 @@
             "type": "Http",
             "inputs": {
               "method": "POST",
-              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile?code=', parameters('functionKey'))}",
+              "uri": "@{concat(parameters('functionUrl'), '/api/reconcile')}",
               "headers": {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-functions-key": "@parameters('functionKey')"
               },
               "body": {
                 "executionMode": "discovery",
                 "solutionIds": "@parameters('solutionIds')"
               }
             },
-            "runAfter": {}
+            "runAfter": {},
+            "runtimeConfiguration": {
+              "secureData": {
+                "properties": ["inputs", "outputs"]
+              }
+            }
           }
         },
         "outputs": {}

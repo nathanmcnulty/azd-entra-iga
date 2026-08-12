@@ -21,6 +21,8 @@ local.settings.json
 
 # Packaging artifacts
 package-lock.json
+node_modules/
+infra/main.json
 
 # OS files
 .DS_Store
