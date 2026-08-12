@@ -1,0 +1,25 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run offline tests
+        shell: pwsh
+        run: ./tests/IgaCore.Tests.ps1
+      - name: Validate repository and vendored integrity
+        shell: pwsh
+        run: ./scripts/Test-Repository.ps1
+      - name: Build Bicep
+        uses: azure/CLI@v2
+        with:
+          inlineScript: az bicep build --file infra/main.bicep --stdout > /dev/null

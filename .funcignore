@@ -3,3 +3,7 @@
 local.settings.json
 tests
 README.md
+modules/Microsoft.Graph.Authentication.PROVENANCE.md
+modules/Microsoft.Graph.Authentication.integrity.json
+src/modules/Microsoft.Graph.Authentication.PROVENANCE.md
+src/modules/Microsoft.Graph.Authentication.integrity.json

@@ -5,72 +5,12 @@ param($Request, $TriggerMetadata)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function ConvertFrom-IgaRequestBody {
-    param(
-        [AllowNull()]
-        [object]$Body
-    )
-
-    if ($null -eq $Body) {
-        return $null
-    }
-
-    if ($Body -is [string]) {
-        if ([string]::IsNullOrWhiteSpace($Body)) {
-            return $null
-        }
-
-        return $Body | ConvertFrom-Json -Depth 20
-    }
-
-    if ($Body -is [byte[]]) {
-        $text = [System.Text.Encoding]::UTF8.GetString($Body)
-        if ([string]::IsNullOrWhiteSpace($text)) {
-            return $null
-        }
-
-        return $text | ConvertFrom-Json -Depth 20
-    }
-
-    if ($Body -is [System.IO.Stream]) {
-        if ($Body.CanSeek) {
-            $Body.Position = 0
-        }
-
-        $reader = [System.IO.StreamReader]::new($Body, [System.Text.Encoding]::UTF8, $true, 1024, $true)
-        try {
-            $text = $reader.ReadToEnd()
-        }
-        finally {
-            $reader.Dispose()
-            if ($Body.CanSeek) {
-                $Body.Position = 0
-            }
-        }
-
-        if ([string]::IsNullOrWhiteSpace($text)) {
-            return $null
-        }
-
-        return $text | ConvertFrom-Json -Depth 20
-    }
-
-    if ($Body.PSObject.Properties.Name -contains 'planOnly' -or $Body.PSObject.Properties.Name -contains 'solutionIds' -or $Body.PSObject.Properties.Name -contains 'executionMode') {
-        return $Body
-    }
-
-    $json = $Body | ConvertTo-Json -Depth 20 -Compress
-    if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
-        return $null
-    }
-
-    $json | ConvertFrom-Json -Depth 20
-}
-
 try {
     $moduleRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'modules'
     $modulePath = Join-Path (Join-Path $moduleRoot 'IgaCore') 'IgaCore.psm1'
+    $httpModulePath = Join-Path (Join-Path $moduleRoot 'IgaHttp') 'IgaHttp.psm1'
     Import-Module $modulePath -Force
+    Import-Module $httpModulePath -Force
 
     $payload = ConvertFrom-IgaRequestBody -Body $Request.Body
     if ($null -eq $payload -and $Request.PSObject.Properties.Name -contains 'RawBody') {
@@ -109,11 +49,7 @@ try {
 }
 catch {
     $errorId = [guid]::NewGuid().ToString('N')
-    $errorBody = @{
-        error = 'reconciliation_failed'
-        errorId = $errorId
-        message = 'The reconciliation request failed. Review Function logs using the errorId.'
-    } | ConvertTo-Json -Depth 20
+    $errorBody = New-IgaSanitizedErrorResponse -ErrorId $errorId | ConvertTo-Json -Depth 20
 
     Write-Error "Reconciliation errorId=$errorId`: $($_.Exception.ToString())" -ErrorAction Continue
 

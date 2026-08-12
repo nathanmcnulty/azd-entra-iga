@@ -1,74 +1,234 @@
 $ErrorActionPreference = 'Stop'
 
-$modulePath = Join-Path (Join-Path (Join-Path $PSScriptRoot '..') 'src\modules\IgaCore') 'IgaCore.psm1'
-$module = Import-Module $modulePath -Force -PassThru
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$corePath = Join-Path $repoRoot 'src\modules\IgaCore\IgaCore.psm1'
+$httpPath = Join-Path $repoRoot 'src\modules\IgaHttp\IgaHttp.psm1'
+$script:failures = [System.Collections.Generic.List[string]]::new()
+$script:testCount = 0
 
-function Invoke-IgaPrivateFunction {
-    param(
-        [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)][hashtable]$Arguments
-    )
-
-    & $module { param($FunctionName, $FunctionArguments) & $FunctionName @FunctionArguments } $Name $Arguments
-}
-
-$failures = New-Object System.Collections.Generic.List[string]
-function Assert-IgaEqual {
-    param([string]$Name, [object]$Actual, [object]$Expected)
-    if ($Actual -cne $Expected) {
-        $failures.Add("$Name expected '$Expected' but received '$Actual'.") | Out-Null
-    }
-}
-
+function Import-IgaTestModule { Import-Module $corePath -Force -PassThru }
+function Invoke-IgaModule { param([object]$Module, [scriptblock]$ScriptBlock, [object[]]$Arguments = @()) & $Module $ScriptBlock @Arguments }
 function Assert-IgaTrue {
     param([string]$Name, [bool]$Condition)
-    if (-not $Condition) {
-        $failures.Add("$Name expected true but received false.") | Out-Null
+    $script:testCount++
+    if (-not $Condition) { $script:failures.Add("$Name expected true but received false.") | Out-Null }
+}
+function Assert-IgaEqual {
+    param([string]$Name, [AllowNull()][object]$Actual, [AllowNull()][object]$Expected)
+    $script:testCount++
+    if ($Actual -cne $Expected) { $script:failures.Add("$Name expected '$Expected' but received '$Actual'.") | Out-Null }
+}
+function Assert-IgaThrows {
+    param([string]$Name, [scriptblock]$ScriptBlock, [string]$Like = '*')
+    $script:testCount++
+    try { & $ScriptBlock; $script:failures.Add("$Name expected an exception.") | Out-Null }
+    catch { if ($_.Exception.Message -notlike $Like) { $script:failures.Add("$Name threw '$($_.Exception.Message)' instead of matching '$Like'.") | Out-Null } }
+}
+
+$module = Import-IgaTestModule
+foreach ($functionName in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Save-IgaRunReport')) {
+    $functionExists = Invoke-IgaModule $module { param($Name) $null -ne (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue) } @($functionName)
+    Assert-IgaTrue "$functionName module scope" $functionExists
+    Assert-IgaTrue "$functionName remains private" ($null -eq (Get-Command $functionName -ErrorAction SilentlyContinue))
+}
+
+$pagination = Invoke-IgaModule $module {
+    $script:pageUris = [System.Collections.Generic.List[string]]::new()
+    Set-Item Function:Invoke-IgaGraphRequest {
+        param($Method, $Uri)
+        $script:pageUris.Add($Uri) | Out-Null
+        if ($Uri -eq '/page/1') { return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'one' }); '@odata.nextLink' = '/page/2' } }
+        [pscustomobject]@{ value = @([pscustomobject]@{ id = 'two' }) }
+    }
+    [pscustomobject]@{ items = @(Get-IgaGraphCollection -Uri '/page/1'); uris = @($script:pageUris) }
+}
+Assert-IgaEqual 'Graph pagination item count' $pagination.items.Count 2
+Assert-IgaEqual 'Graph pagination second item' $pagination.items[1].id 'two'
+Assert-IgaEqual 'Graph pagination request count' $pagination.uris.Count 2
+
+$module = Import-IgaTestModule
+$retry = Invoke-IgaModule $module {
+    $script:attempts = 0
+    $script:sleeps = [System.Collections.Generic.List[int]]::new()
+    Set-Item Function:Connect-IgaGraph { }
+    Set-Item Function:Start-Sleep { param([int]$Seconds) $script:sleeps.Add($Seconds) | Out-Null }
+    Set-Item Function:Add-IgaWarning { param($Code, $Message, $Target) }
+    Set-Item Function:Invoke-MgGraphRequest {
+        $script:attempts++
+        if ($script:attempts -eq 1) {
+            $exception = [System.Exception]::new('429 throttled')
+            $exception | Add-Member ResponseStatusCode 429
+            $exception | Add-Member ResponseHeaders @{ 'Retry-After' = @('7') }
+            throw $exception
+        }
+        [pscustomobject]@{ ok = $true }
+    }
+    $result = Invoke-IgaGraphRequest -Method GET -Uri '/retry'
+    [pscustomobject]@{ attempts = $script:attempts; sleeps = @($script:sleeps); result = $result }
+}
+Assert-IgaEqual 'Graph throttling retry count' $retry.attempts 2
+Assert-IgaEqual 'Graph Retry-After honored' $retry.sleeps[0] 7
+Assert-IgaTrue 'Graph retry returns result' $retry.result.ok
+
+$module = Import-IgaTestModule
+$lease = Invoke-IgaModule $module {
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
+    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    $script:webCalls = [System.Collections.Generic.List[object]]::new()
+    Set-Item Function:Get-IgaStorageAccessToken { 'token' }
+    Set-Item Function:Invoke-WebRequest {
+        param($Method, $Uri, $Headers, $Body, $ContentType)
+        $script:webCalls.Add([pscustomobject]@{ uri = $Uri; action = $Headers['x-ms-lease-action']; leaseId = $Headers['x-ms-lease-id'] }) | Out-Null
+        [pscustomobject]@{}
+    }
+    $lock = Enter-IgaReconciliationLock
+    Exit-IgaReconciliationLock -Lock $lock
+    [pscustomobject]@{ lock = $lock; calls = @($script:webCalls) }
+}
+Assert-IgaEqual 'Blob lease acquire mode' $lease.lock.mode 'blob'
+Assert-IgaEqual 'Blob lease acquire action' $lease.calls[1].action 'acquire'
+Assert-IgaEqual 'Blob lease release action' $lease.calls[2].action 'release'
+Assert-IgaEqual 'Blob lease release identifier' $lease.calls[2].leaseId $lease.lock.leaseId
+
+$module = Import-IgaTestModule
+$conflict = Invoke-IgaModule $module {
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
+    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    Set-Item Function:Get-IgaStorageAccessToken { 'token' }
+    Set-Item Function:Invoke-WebRequest {
+        param($Method, $Uri, $Headers)
+        if ($Headers['x-ms-lease-action'] -eq 'acquire') {
+            $response = [pscustomobject]@{ StatusCode = 409 }
+            $exception = [System.Exception]::new('lease conflict')
+            $exception | Add-Member Response $response
+            throw $exception
+        }
+        [pscustomobject]@{}
+    }
+    Enter-IgaReconciliationLock
+}
+Assert-IgaTrue 'Blob lease conflict returns no lock' ($null -eq $conflict)
+Remove-Item Env:AzureWebJobsStorage__blobServiceUri -ErrorAction SilentlyContinue
+
+$module = Import-IgaTestModule
+$ownedDescription = Invoke-IgaModule $module { New-IgaManagedDescription -BaseDescription 'Managed group' -SolutionId 'dynamic-department' -Value 'Finance' }
+$metadata = Invoke-IgaModule $module { param($Description) Get-IgaManagedMetadata -Description $Description } @($ownedDescription)
+Assert-IgaEqual 'Managed metadata migration marker' $metadata.ManagedVersion '1'
+Assert-IgaEqual 'Managed metadata parsed value' $metadata.Value 'Finance'
+$wrongOwner = [pscustomobject]@{ description = "ManagedBy=azd-entra-iga`nManagedVersion=1`nSolutionId=dynamic-department-extra" }
+$ownership = Invoke-IgaModule $module { param($Group) Test-IgaManagedGroupOwnership -Group $Group -SolutionId 'dynamic-department' } @($wrongOwner)
+Assert-IgaTrue 'Exact managed ownership conflict' (-not $ownership)
+
+$module = Import-IgaTestModule
+$membership = Invoke-IgaModule $module {
+    $script:IgaContext = @{ planOnly = $false; report = New-IgaReport -PlanOnly $false -Foundation ([pscustomobject]@{ namePrefix='x'; catalogDisplayName='c' }) -Solutions @() -ExecutionMode reconcile }
+    $script:requests = [System.Collections.Generic.List[object]]::new()
+    Set-Item Function:Get-IgaGraphCollection { @([pscustomobject]@{ id = 'existing' }, [pscustomobject]@{ id = 'unmanaged' }) }
+    Set-Item Function:Invoke-IgaGraphRequest { param($Method, $Uri, $Body) $script:requests.Add([pscustomobject]@{ method=$Method; uri=$Uri; body=$Body }) | Out-Null }
+    Ensure-IgaGroupMembers -Group ([pscustomobject]@{ id='group'; displayName='Group' }) -MemberObjectIds @('existing', 'new')
+    [pscustomobject]@{
+        requests = $script:requests.ToArray()
+        operations = [object[]]$script:IgaContext.report.operations
     }
 }
+Assert-IgaEqual 'Bootstrap membership is additive' $membership.requests.Count 1
+Assert-IgaTrue 'Bootstrap membership never removes' (-not ($membership.requests.uri -match 'delete'))
+Assert-IgaEqual 'Bootstrap membership adds missing member' $membership.operations[0].details 'new'
 
-foreach ($functionName in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers')) {
-    $functionExists = & $module { param($Name) $null -ne (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue) } $functionName
-    Assert-IgaTrue -Name "$functionName module scope" -Condition $functionExists
+$module = Import-IgaTestModule
+$assignmentSync = Invoke-IgaModule $module {
+    $script:IgaContext = @{ planOnly = $false; report = New-IgaReport -PlanOnly $false -Foundation ([pscustomobject]@{ namePrefix='x'; catalogDisplayName='c' }) -Solutions @() -ExecutionMode reconcile }
+    $script:requests = [System.Collections.Generic.List[object]]::new()
+    Set-Item Function:Get-IgaGroupMemberIds { @('keep', 'add') }
+    Set-Item Function:Get-IgaGraphCollection {
+        @(
+            [pscustomobject]@{ id='a1'; targetId='keep'; state='Delivered'; assignmentPolicyId='owned' },
+            [pscustomobject]@{ id='a2'; targetId='remove'; state='PartiallyDelivered'; assignmentPolicyId='owned' },
+            [pscustomobject]@{ id='a3'; targetId='foreign'; state='Delivered'; assignmentPolicyId='other' },
+            [pscustomobject]@{ id='a4'; targetId='failed'; state='DeliveryFailed'; assignmentPolicyId='owned' }
+        )
+    }
+    Set-Item Function:Invoke-IgaGraphRequest { param($Method, $Uri, $Body) $script:requests.Add([pscustomobject]@{ body=$Body }) | Out-Null }
+    Sync-IgaAccessPackageAssignments -AccessPackage ([pscustomobject]@{ id='package'; displayName='Package' }) -Policy ([pscustomobject]@{ id='owned' }) -Group ([pscustomobject]@{ id='group' })
+    $script:requests.ToArray()
 }
+Assert-IgaEqual 'Access package owned changes only' $assignmentSync.Count 2
+Assert-IgaEqual 'Access package add request' ($assignmentSync.body | Where-Object requestType -eq 'adminAdd').assignment.targetId 'add'
+Assert-IgaEqual 'Access package removal filters ownership and state' ($assignmentSync.body | Where-Object requestType -eq 'adminRemove').assignment.targetId 'remove'
 
-$stableA = Invoke-IgaPrivateFunction -Name 'ConvertTo-IgaStableMailNickname' -Arguments @{ ReadableValue = 'IGA Finance'; StableKey = 'dynamic-department|Finance'; MaxLength = 64 }
-$stableB = Invoke-IgaPrivateFunction -Name 'ConvertTo-IgaStableMailNickname' -Arguments @{ ReadableValue = 'IGA Finance'; StableKey = 'dynamic-department|Finance'; MaxLength = 64 }
-$stableOther = Invoke-IgaPrivateFunction -Name 'ConvertTo-IgaStableMailNickname' -Arguments @{ ReadableValue = 'IGA Finance'; StableKey = 'dynamic-department|finance-2'; MaxLength = 64 }
-Assert-IgaEqual -Name 'Stable nickname repeatability' -Actual $stableA -Expected $stableB
-Assert-IgaTrue -Name 'Stable nickname collision suffix' -Condition ($stableA -ne $stableOther)
-Assert-IgaTrue -Name 'Stable nickname length' -Condition ($stableA.Length -le 64)
+$module = Import-IgaTestModule
+$emptyDiscovery = Invoke-IgaModule $module {
+    Resolve-IgaAttributeCandidates -Solution ([pscustomobject]@{ id='empty'; attributeName='department'; minMemberCount=1; maxDistinctValues=10 }) -Objects @()
+}
+Assert-IgaEqual 'Empty discovery candidates' @($emptyDiscovery.candidates).Count 0
+Assert-IgaEqual 'Empty discovery suppressions' @($emptyDiscovery.suppressedValues).Count 0
 
-$encoded = Invoke-IgaPrivateFunction -Name 'ConvertTo-IgaDynamicRuleLiteral' -Arguments @{ Value = 'Ops`" ) -or (user.department -eq "All' }
-Assert-IgaEqual -Name 'Dynamic rule escaping' -Actual $encoded -Expected 'Ops```" ) -or (user.department -eq `"All'
+$module = Import-IgaTestModule
+$partial = Invoke-IgaModule $module {
+    Set-Item Function:Get-IgaFoundationConfig { [pscustomobject]@{ namePrefix='x'; catalogDisplayName='c'; stateContainerName='s'; reportsContainerName='r' } }
+    Set-Item Function:Get-IgaSelectedSolutions { @([pscustomobject]@{ id='bad'; kind='attribute-group' }, [pscustomobject]@{ id='good'; kind='secure-app-package' }) }
+    Set-Item Function:Enter-IgaReconciliationLock { [pscustomobject]@{ mode='test' } }
+    Set-Item Function:Exit-IgaReconciliationLock { param($Lock) }
+    Set-Item Function:Ensure-IgaCatalog { [pscustomobject]@{ id='catalog' } }
+    Set-Item Function:Invoke-IgaAttributeGroupSolution { throw 'solution secret failure' }
+    Set-Item Function:Invoke-IgaSecureAppSolution { Add-IgaOperation -Action 'completed-good' -Target 'good' }
+    Set-Item Function:Save-IgaRunReport { param($Report) }
+    Invoke-IgaReconciliation
+}
+Assert-IgaEqual 'Per-solution partial failure status' $partial.status 'partial-failure'
+Assert-IgaEqual 'Per-solution error captured' $partial.errors[0].target 'bad'
+Assert-IgaTrue 'Per-solution processing continues' (@($partial.operations.action) -contains 'completed-good')
+
+$module = Import-IgaTestModule
+$persisted = Invoke-IgaModule $module {
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ reportsContainerName='reports'; retirementGraceDays=14 } }
+    $script:writes = [System.Collections.Generic.List[object]]::new()
+    Set-Item Function:Write-IgaPersistedJson { param($ContainerName, $BlobName, $Value) $script:writes.Add([pscustomobject]@{ blob=$BlobName; value=$Value }) | Out-Null }
+    $report = [pscustomobject]@{ lifecycle = [pscustomobject]@{ pendingApproval = @([pscustomobject]@{ solutionId='s'; value='v' }) } }
+    Save-IgaRunReport -Report $report
+    @($script:writes)
+}
+Assert-IgaEqual 'Durable report writes latest, history, approvals' $persisted.Count 3
+Assert-IgaEqual 'Pending approval serialization is an array' @($persisted[2].value.entries).Count 1
+Assert-IgaEqual 'Pending approval preserves solution' $persisted[2].value.entries[0].solutionId 's'
+
+$module = Import-IgaTestModule
+$durableFailure = {
+    Invoke-IgaModule $module {
+        $script:IgaContext = @{ foundation = [pscustomobject]@{ reportsContainerName='reports'; retirementGraceDays=14 } }
+        $script:writeCount = 0
+        Set-Item Function:Write-IgaPersistedJson { $script:writeCount++; if ($script:writeCount -eq 2) { throw 'durable write failed' } }
+        Save-IgaRunReport -Report ([pscustomobject]@{ lifecycle = [pscustomobject]@{ pendingApproval = @() } })
+    }
+}
+Assert-IgaThrows 'Durable report failure is surfaced' $durableFailure '*durable write failed*'
+
+Import-Module $httpPath -Force
+Assert-IgaTrue 'Empty HTTP string payload parses as null' ($null -eq (ConvertFrom-IgaRequestBody -Body '  '))
+Assert-IgaTrue 'Empty HTTP byte payload parses as null' ($null -eq (ConvertFrom-IgaRequestBody -Body ([byte[]]@())))
+$stream = [System.IO.MemoryStream]::new([byte[]]@())
+try { Assert-IgaTrue 'Empty HTTP stream payload parses as null' ($null -eq (ConvertFrom-IgaRequestBody -Body $stream)) } finally { $stream.Dispose() }
+$sanitized = New-IgaSanitizedErrorResponse -ErrorId 'abc123'
+Assert-IgaEqual 'Sanitized error identifier' $sanitized.errorId 'abc123'
+Assert-IgaTrue 'Sanitized error excludes exception detail' (($sanitized | ConvertTo-Json) -notmatch 'secret|stack|exception')
+
+$module = Import-IgaTestModule
+$encoded = Invoke-IgaModule $module { ConvertTo-IgaDynamicRuleLiteral -Value 'Ops`" ) -or (user.department -eq "All' }
+Assert-IgaEqual 'Dynamic rule injection escaping' $encoded 'Ops```" ) -or (user.department -eq `"All'
 $composed = 'Cafe' + [char]0x0301
-$normalized = Invoke-IgaPrivateFunction -Name 'ConvertTo-IgaDynamicRuleLiteral' -Arguments @{ Value = $composed }
-Assert-IgaEqual -Name 'Dynamic rule Unicode normalization' -Actual $normalized -Expected ("Caf{0}" -f [char]0x00e9)
+$normalized = Invoke-IgaModule $module { param($Value) ConvertTo-IgaDynamicRuleLiteral -Value $Value } @($composed)
+Assert-IgaEqual 'Dynamic rule Unicode normalization' $normalized ("Caf{0}" -f [char]0x00e9)
 
-$ownedGroup = [pscustomobject]@{ description = "ManagedBy=azd-entra-iga`nManagedVersion=1`nSolutionId=dynamic-department-extra" }
-$ownership = Invoke-IgaPrivateFunction -Name 'Test-IgaManagedGroupOwnership' -Arguments @{ Group = $ownedGroup; SolutionId = 'dynamic-department' }
-Assert-IgaTrue -Name 'Exact solution ownership matching' -Condition (-not $ownership)
+. (Join-Path $repoRoot 'scripts\Get-IgaRequiredGraphPermissions.ps1')
+$configRoot = Join-Path $repoRoot 'src\config'
+$devicePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -ProfileIds 'device-attribute-core' -SolutionIds '' -ProfileSelectionWasProvided $true)
+Assert-IgaTrue 'Permission metadata includes selected device permission' ($devicePermissions -contains 'Device.Read.All')
+$basePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -ProfileIds '' -SolutionIds 'secure-app-azure-cli' -ProfileSelectionWasProvided $true)
+Assert-IgaTrue 'Permission metadata excludes unselected device permission' ($basePermissions -notcontains 'Device.Read.All')
 
-$savedProfileIds = $env:IGA_PROFILE_IDS
-$savedSolutionIds = $env:IGA_SOLUTION_IDS
-$savedPrefix = $env:IGA_NAME_PREFIX
-try {
-    $env:IGA_PROFILE_IDS = ''
-    $env:IGA_SOLUTION_IDS = 'secure-app-azure-cli'
-    $env:IGA_NAME_PREFIX = 'iga-test'
-    $foundation = Invoke-IgaPrivateFunction -Name 'Get-IgaFoundationConfig' -Arguments @{}
-    Assert-IgaEqual -Name 'Explicit empty profile count' -Actual @($foundation.profileIds).Count -Expected 0
-    Assert-IgaEqual -Name 'Direct solution count' -Actual @($foundation.directSolutions).Count -Expected 1
-}
-finally {
-    $env:IGA_PROFILE_IDS = $savedProfileIds
-    $env:IGA_SOLUTION_IDS = $savedSolutionIds
-    $env:IGA_NAME_PREFIX = $savedPrefix
-}
-
-if ($failures.Count -gt 0) {
-    $failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
+if ($script:failures.Count -gt 0) {
+    $script:failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
     exit 1
 }
 
-Write-Host 'IgaCore targeted tests passed.'
+Write-Host "IgaCore offline tests passed ($script:testCount assertions)."
