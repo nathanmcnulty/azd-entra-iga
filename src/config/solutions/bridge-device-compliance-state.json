@@ -1,4 +1,6 @@
 {
+  "schemaVersion": 1,
+  "bridgeSource": "intune",
   "id": "bridge-device-compliance-state",
   "kind": "bridge-attribute-group",
   "objectType": "device",

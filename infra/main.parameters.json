@@ -38,6 +38,21 @@
     "igaRetirementGraceDays": {
       "value": "${IGA_RETIREMENT_GRACE_DAYS}"
     },
+    "igaMaxMutationsPerRun": {
+      "value": "${IGA_MAX_MUTATIONS_PER_RUN=100}"
+    },
+    "igaMaxMutationsPerTarget": {
+      "value": "${IGA_MAX_MUTATIONS_PER_TARGET=25}"
+    },
+    "igaIntuneBridgeFailurePolicy": {
+      "value": "${IGA_INTUNE_BRIDGE_FAILURE_POLICY=warn}"
+    },
+    "igaDefenderBridgeFailurePolicy": {
+      "value": "${IGA_DEFENDER_BRIDGE_FAILURE_POLICY=warn}"
+    },
+    "igaRetirementApprovalsJson": {
+      "value": "${IGA_RETIREMENT_APPROVALS_JSON=[]}"
+    },
     "igaGroupOwnerObjectIds": {
       "value": "${IGA_GROUP_OWNER_OBJECT_IDS}"
     },

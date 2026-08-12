@@ -38,6 +38,11 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_STATE_CONTAINER_NAME` | Blob container used to persist per-solution state | `iga-state` |
 | `IGA_REPORTS_CONTAINER_NAME` | Blob container used to persist latest and historical run reports | `iga-reports` |
 | `IGA_RETIREMENT_GRACE_DAYS` | Days a stale discovered value waits before it is flagged for retirement approval | `14` |
+| `IGA_MAX_MUTATIONS_PER_RUN` | Blocks a non-plan run before projected mutations exceed this total; `0` disables the limit | `100` |
+| `IGA_MAX_MUTATIONS_PER_TARGET` | Blocks a non-plan run before projected mutations against one target exceed this value; `0` disables the limit | `25` |
+| `IGA_INTUNE_BRIDGE_FAILURE_POLICY` | Intune source failure behavior: `warn`, `skip`, or `fail` | `warn` |
+| `IGA_DEFENDER_BRIDGE_FAILURE_POLICY` | Defender source failure behavior: `warn`, `skip`, or `fail` | `warn` |
+| `IGA_RETIREMENT_APPROVALS_JSON` | Explicit retirement approvals containing a report-issued `approvalToken` and `tombstone` or `delete` action | `[]` |
 | `IGA_GROUP_OWNER_OBJECT_IDS` | Comma-separated owner object IDs applied to managed groups | empty |
 | `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` | Legacy comma-separated Entra user object IDs added to each secure-app allow-group | empty |
 | `IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES` | Comma-separated Entra user object IDs or UPNs added to each secure-app allow-group | empty |
@@ -115,7 +120,11 @@ Each run writes or emits:
 - a secret-free `health` summary and `IgaReconciliationHealth` Application Insights trace
 - concurrent lock observations under `iga-reports/lock-observations/` without replacing the active run's `latest.json`
 
-The state records discovered values, stale values, bridge assignments, and the last successful execution mode. That gives reruns enough context to flag stale values for manual retirement after `IGA_RETIREMENT_GRACE_DAYS` instead of deleting them immediately.
+The state records discovered values, stale values, bridge assignments, retirement history, and the last successful execution mode. State version 1 is migrated in memory to version 2; plan-only runs report but do not persist the migration, and unknown future versions fail safely. Configuration files declare schema version 1 and future unknown versions are rejected rather than guessed.
+
+Every report includes a projected mutation impact summary by action and target. Non-plan runs stop before the Graph request that would exceed `IGA_MAX_MUTATIONS_PER_RUN` or `IGA_MAX_MUTATIONS_PER_TARGET`; review a plan-only report before explicitly increasing either threshold.
+
+Retirement is never triggered by elapsed time alone. After the grace period, the durable report emits a deterministic `approvalToken`. Copy that token into `IGA_RETIREMENT_APPROVALS_JSON` with action `tombstone` to pause the dynamic rule or `delete` to remove the exact automation-owned group. Approvals do not adopt unmanaged objects, and the reconciler never removes the Azure resource-group deletion lock.
 
 ## Graph permissions
 
@@ -206,7 +215,9 @@ The recommended pattern for those scenarios is:
 
 That keeps the group catalog self-building while moving only the unsupported attribute calculation into automation.
 
-The repo now includes `bridge-device-compliance-state` as the first bridge example. If the tenant cannot access the Intune `managedDevices` collection, the bridge path records warnings and skips that scenario instead of failing the whole reconciliation run.
+The repo now includes `bridge-device-compliance-state` as the first bridge example. Every bridge must explicitly identify `bridgeSource` as `intune` or `defender`; unknown source families fail closed instead of inheriting a policy. `IGA_INTUNE_BRIDGE_FAILURE_POLICY` and `IGA_DEFENDER_BRIDGE_FAILURE_POLICY` control unavailable sources: `warn` records a degraded capability and warning, `skip` records an intentional skip without degrading unrelated work, and `fail` fails only that solution through the existing per-solution isolation.
+
+For controlled teardown, first disable automatic postdeploy reconciliation and run a final plan-only reconciliation. Retirement approvals are bound to the exact managed group object ID as well as the solution and discovered value; a recreated or replaced group requires a new approval token. Retire Entra objects only through explicit report-issued approvals, then deliberately remove or disable the resource-group `CanNotDelete` lock before `azd down`. Repeated `azd up` does not remove the lock or infer teardown intent.
 
 ### Secure application packages
 

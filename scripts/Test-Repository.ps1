@@ -15,7 +15,7 @@ foreach ($file in @(Get-ChildItem -LiteralPath $repoRoot -Include *.ps1,*.psm1,*
 if ($parseErrors.Count -gt 0) { throw ($parseErrors -join "`n") }
 
 $jsonFiles = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.json' -File -Recurse | Where-Object { $_.FullName -notmatch '\\src\\modules\\Microsoft\.Graph\.Authentication\\' })
-foreach ($file in $jsonFiles) { Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json -Depth 100 | Out-Null }
+foreach ($file in $jsonFiles) { Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json -Depth 100 -AsHashtable | Out-Null }
 
 $configRoot = Join-Path $repoRoot 'src\config'
 $foundation = Get-Content -Raw -LiteralPath (Join-Path $configRoot 'foundation.json') | ConvertFrom-Json -Depth 100

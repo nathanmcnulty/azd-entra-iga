@@ -14,6 +14,71 @@ function Read-IgaJsonFile {
     Get-Content -Raw -Path $Path | ConvertFrom-Json -Depth 100
 }
 
+function Test-IgaMutationAllowed {
+    param(
+        [Parameter(Mandatory)][string]$Action,
+        [Parameter(Mandatory)][string]$Target
+    )
+
+    $mutationActions = @(
+        'add-group-owner', 'add-bootstrap-group-member',
+        'create-group', 'update-group', 'delete-retired-group', 'tombstone-retired-group',
+        'create-catalog', 'create-catalog-resource',
+        'create-access-package', 'update-access-package', 'create-role-scope',
+        'create-access-package-policy', 'update-access-package-policy', 'create-automation-policy',
+        'add-access-package-assignment', 'remove-access-package-assignment',
+        'set-device-extension-attribute', 'create-service-principal', 'require-app-assignment',
+        'configure-pim-group-policy', 'update-pim-group-policy-rule', 'create-pim-group-eligibility',
+        'create-app-role-assignment'
+    )
+    if ($mutationActions -notcontains $Action) { return $true }
+
+    $impact = $script:IgaContext.report.impact
+    $impact.mutationCount++
+    if (-not $impact.byAction.Contains($Action)) { $impact.byAction[$Action] = 0 }
+    if (-not $impact.byTarget.Contains($Target)) { $impact.byTarget[$Target] = 0 }
+    $impact.byAction[$Action]++
+    $impact.byTarget[$Target]++
+
+    $foundation = Get-IgaOptionalObjectPropertyValue -InputObject $script:IgaContext -PropertyName 'foundation'
+    $maxMutations = if ($null -ne $foundation) { [int](Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'maxMutationsPerRun') } else { 0 }
+    $maxTargetMutations = if ($null -ne $foundation) { [int](Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'maxMutationsPerTarget') } else { 0 }
+    $blockedReason = if ($maxMutations -gt 0 -and $impact.mutationCount -gt $maxMutations) {
+        "Projected mutations $($impact.mutationCount) exceed IGA_MAX_MUTATIONS_PER_RUN=$maxMutations."
+    }
+    elseif ($maxTargetMutations -gt 0 -and $impact.byTarget[$Target] -gt $maxTargetMutations) {
+        "Projected mutations for '$Target' exceed IGA_MAX_MUTATIONS_PER_TARGET=$maxTargetMutations."
+    }
+    else { $null }
+
+    if ($null -eq $blockedReason) {
+        if (-not (Test-IgaPlanOnly)) {
+            $script:IgaContext.pendingMutationApprovals = [int](Get-IgaOptionalObjectPropertyValue -InputObject $script:IgaContext -PropertyName 'pendingMutationApprovals') + 1
+        }
+        return $true
+    }
+    $impact.blocked = $true
+    $impact.blockedReason = $blockedReason
+    if (Test-IgaPlanOnly) { return $false }
+    $exception = [System.InvalidOperationException]::new("Impact approval gate blocked mutation. $blockedReason Run plan-only, review the durable report, and raise the threshold explicitly if approved.")
+    $exception.Data['IgaImpactBlocked'] = $true
+    throw $exception
+}
+
+function Assert-IgaGraphMutationWasGated {
+    param(
+        [Parameter(Mandatory)][string]$Method,
+        [Parameter(Mandatory)][string]$Uri
+    )
+
+    if (@('POST', 'PATCH', 'PUT', 'DELETE') -notcontains $Method.ToUpperInvariant()) { return }
+    $pendingApprovals = [int](Get-IgaOptionalObjectPropertyValue -InputObject $script:IgaContext -PropertyName 'pendingMutationApprovals')
+    if ($pendingApprovals -lt 1) {
+        throw "Graph mutation '$Method $Uri' was not preceded by an approved impact-gate operation."
+    }
+    $script:IgaContext.pendingMutationApprovals = $pendingApprovals - 1
+}
+
 function Get-IgaConfigRoot {
     $srcRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     Join-Path $srcRoot 'config'
@@ -278,6 +343,14 @@ function Get-IgaOptionalObjectPropertyValue {
         [Parameter(Mandatory)]
         [string]$PropertyName
     )
+
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        if ($InputObject.Contains($PropertyName)) {
+            return $InputObject[$PropertyName]
+        }
+
+        return $null
+    }
 
     $property = $InputObject.PSObject.Properties[$PropertyName]
     if ($null -eq $property) {
@@ -554,9 +627,18 @@ function New-IgaReport {
         capabilities = New-Object System.Collections.Generic.List[object]
         suppressedValues = New-Object System.Collections.Generic.List[object]
         identityResolution = New-Object System.Collections.Generic.List[object]
+        migrations = New-Object System.Collections.Generic.List[object]
+        impact = [ordered]@{
+            mutationCount = 0
+            byAction = [ordered]@{}
+            byTarget = [ordered]@{}
+            blocked = $false
+            blockedReason = $null
+        }
         lifecycle = [ordered]@{
             staleEntries = New-Object System.Collections.Generic.List[object]
             pendingApproval = New-Object System.Collections.Generic.List[object]
+            approvedActions = New-Object System.Collections.Generic.List[object]
         }
         health = $null
     }
@@ -623,6 +705,9 @@ function Complete-IgaReportHealth {
 
     $authorizationWarningCodes = @('bridge-source-unavailable', 'graph-retry')
     $authorizationWarningCount = @($warnings | Where-Object { $authorizationWarningCodes -contains [string]$_.code }).Count
+    $unresolvedBootstrapCount = @($warnings | Where-Object { [string]$_.code -eq 'bootstrap-identity-unresolved' } | ForEach-Object { $_ }).Count
+    $migrationCount = @($Report.migrations | ForEach-Object { $_ }).Count
+    $approvedRetirementCount = @($Report.lifecycle.approvedActions | ForEach-Object { $_ }).Count
     $membershipChanges = @($operations | Where-Object { $membershipActions -contains [string]$_.action })
     $largestMembershipChange = 0
     if ($membershipChanges.Count -gt 0) {
@@ -632,7 +717,7 @@ function Complete-IgaReportHealth {
     $Report.completedAt = $completedAt
     $Report.durationMs = [math]::Max(0, [long]($completedAtValue - $startedAtValue).TotalMilliseconds)
     $Report.health = [ordered]@{
-        schemaVersion = 1
+        schemaVersion = 2
         eventName = 'IgaReconciliationHealth'
         status = [string]$Report.status
         executionMode = [string]$Report.executionMode
@@ -643,8 +728,12 @@ function Complete-IgaReportHealth {
         errorCount = $errors.Count
         warningCodeCounts = $warningCodeCounts
         authorizationWarningCount = $authorizationWarningCount
-        unresolvedBootstrapCount = @($warnings | Where-Object { $_.code -eq 'bootstrap-identity-unresolved' }).Count
+        unresolvedBootstrapCount = $unresolvedBootstrapCount
         pendingRetirementCount = $pendingRetirements.Count
+        projectedMutationCount = [int]$Report.impact.mutationCount
+        impactBlocked = [bool]$Report.impact.blocked
+        migrationCount = $migrationCount
+        approvedRetirementCount = $approvedRetirementCount
         membershipChangeCount = $membershipChanges.Count
         largestMembershipChange = $largestMembershipChange
         lockSkipped = $Report.status -eq 'skipped-concurrent-run'
@@ -675,6 +764,8 @@ function Add-IgaOperation {
 
         [string]$Details = ''
     )
+
+    [void](Test-IgaMutationAllowed -Action $Action -Target $Target)
 
     $script:IgaContext.report.operations.Add([pscustomobject]@{
         action = $Action
@@ -755,7 +846,11 @@ function Add-IgaLifecycleEntry {
         [Parameter(Mandatory)]
         [string]$StaleSince,
 
-        [bool]$PendingApproval = $false
+        [bool]$PendingApproval = $false,
+
+        [string]$ApprovalToken = '',
+
+        [string]$RetirementStatus = 'stale'
     )
 
     $entry = [pscustomobject]@{
@@ -764,6 +859,8 @@ function Add-IgaLifecycleEntry {
         displayName = $DisplayName
         staleSince = $StaleSince
         pendingApproval = $PendingApproval
+        approvalToken = $ApprovalToken
+        retirementStatus = $RetirementStatus
     }
 
     $script:IgaContext.report.lifecycle.staleEntries.Add($entry) | Out-Null
@@ -844,6 +941,7 @@ function Invoke-IgaGraphRequest {
         [object]$Body
     )
 
+    Assert-IgaGraphMutationWasGated -Method $Method -Uri $Uri
     Connect-IgaGraph
     $maxAttempts = 5
 
@@ -977,6 +1075,10 @@ function Get-IgaFoundationConfig {
     $configRoot = Get-IgaConfigRoot
     $foundationFile = Join-Path $configRoot 'foundation.json'
     $foundation = Read-IgaJsonFile -Path $foundationFile
+    $foundationSchemaVersion = if ($null -ne $foundation.PSObject.Properties['schemaVersion']) { [int]$foundation.schemaVersion } else { 1 }
+    if ($foundationSchemaVersion -ne 1) {
+        throw "Unsupported foundation configuration schemaVersion '$foundationSchemaVersion'. This runtime supports version 1."
+    }
 
     $namePrefix = Get-IgaEnvironmentNamePrefix
     $catalogDisplayName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_CATALOG_DISPLAY_NAME)) {
@@ -995,6 +1097,7 @@ function Get-IgaFoundationConfig {
 
     [pscustomobject]@{
         namePrefix = $namePrefix
+        configurationSchemaVersion = $foundationSchemaVersion
         catalogDisplayName = $catalogDisplayName
         directSolutions = $directSolutions
         profileIds = $profileIds
@@ -1005,6 +1108,11 @@ function Get-IgaFoundationConfig {
         discoverySchedule = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DISCOVERY_SCHEDULE)) { $env:IGA_DISCOVERY_SCHEDULE } else { '0 10 2 * * *' }
         maintenanceSchedule = if (-not [string]::IsNullOrWhiteSpace($env:IGA_MAINTENANCE_SCHEDULE)) { $env:IGA_MAINTENANCE_SCHEDULE } else { $env:IGA_RECONCILE_SCHEDULE }
         retirementGraceDays = if (-not [string]::IsNullOrWhiteSpace($env:IGA_RETIREMENT_GRACE_DAYS)) { [int]$env:IGA_RETIREMENT_GRACE_DAYS } else { 14 }
+        maxMutationsPerRun = if (-not [string]::IsNullOrWhiteSpace($env:IGA_MAX_MUTATIONS_PER_RUN)) { [int]$env:IGA_MAX_MUTATIONS_PER_RUN } else { 100 }
+        maxMutationsPerTarget = if (-not [string]::IsNullOrWhiteSpace($env:IGA_MAX_MUTATIONS_PER_TARGET)) { [int]$env:IGA_MAX_MUTATIONS_PER_TARGET } else { 25 }
+        bridgeIntuneFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_INTUNE_BRIDGE_FAILURE_POLICY)) { $env:IGA_INTUNE_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
+        bridgeDefenderFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY)) { $env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
+        retirementApprovals = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_RETIREMENT_APPROVALS_JSON -SettingName 'IGA_RETIREMENT_APPROVALS_JSON')
         groupOwnerObjectIds = @(Get-IgaStringList -Value $env:IGA_GROUP_OWNER_OBJECT_IDS)
         secureAppBootstrapMemberObjectIds = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS)
         secureAppBootstrapIdentityReferences = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES)
@@ -1017,6 +1125,33 @@ function Get-IgaFoundationConfig {
         pimGroupConfigs = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_PIM_GROUP_CONFIG_JSON -SettingName 'IGA_PIM_GROUP_CONFIG_JSON')
         doNotManageTag = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DO_NOT_MANAGE_TAG)) { $env:IGA_DO_NOT_MANAGE_TAG } else { '[iga:do-not-manage]' }
     }
+
+}
+
+function Get-IgaStableHash {
+    param([Parameter(Mandatory)][string]$Value)
+
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value)
+    $hash = [System.Security.Cryptography.SHA256]::HashData($bytes)
+    ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
+}
+
+function Get-IgaRetirementApprovalToken {
+    param(
+        [Parameter(Mandatory)][string]$SolutionId,
+        [Parameter(Mandatory)][string]$Value,
+        [Parameter(Mandatory)][string]$ObjectId
+    )
+
+    (Get-IgaStableHash -Value "$SolutionId|$Value|$ObjectId").Substring(0, 24)
+}
+
+function Get-IgaRetirementApproval {
+    param([Parameter(Mandatory)][string]$ApprovalToken)
+
+    @($script:IgaContext.foundation.retirementApprovals | Where-Object {
+        [string]$_.approvalToken -eq $ApprovalToken -and @('tombstone', 'delete') -contains [string]$_.action
+    }) | Select-Object -First 1
 }
 
 function Get-IgaSelectedSolutions {
@@ -1031,6 +1166,13 @@ function Get-IgaSelectedSolutions {
     $profiles = (Read-IgaJsonFile -Path (Join-Path $configRoot 'profiles.json')).profiles
     $solutionFiles = Get-ChildItem -Path (Join-Path $configRoot 'solutions') -Filter '*.json' | Sort-Object Name
     $allSolutions = @($solutionFiles | ForEach-Object { Read-IgaJsonFile -Path $_.FullName })
+
+    foreach ($solution in $allSolutions) {
+        $schemaVersion = if ($null -ne $solution.PSObject.Properties['schemaVersion']) { [int]$solution.schemaVersion } else { 1 }
+        if ($schemaVersion -ne 1) {
+            throw "Solution '$($solution.id)' uses unsupported schemaVersion '$schemaVersion'. This runtime supports version 1."
+        }
+    }
 
     $solutionMap = @{}
     foreach ($solution in $allSolutions) {
@@ -1322,15 +1464,50 @@ function Get-IgaSolutionState {
 
     $state = Read-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$SolutionId.json"
     if ($null -ne $state) {
+        $versionProperty = $state.PSObject.Properties['version']
+        $version = if ($null -ne $versionProperty) { [int]$versionProperty.Value } else { 1 }
+        if ($version -gt 2) {
+            throw "Solution state '$SolutionId' uses unsupported version $version. This runtime supports version 2."
+        }
+
+        if ($version -lt 2) {
+            foreach ($property in @{
+                entries = @()
+                staleEntries = @()
+                bridgeAssignments = @()
+                retirementHistory = @()
+                lastSuccessfulRunAt = $null
+                lastExecutionMode = $null
+            }.GetEnumerator()) {
+                if ($null -eq $state.PSObject.Properties[$property.Key]) {
+                    $state | Add-Member -NotePropertyName $property.Key -NotePropertyValue $property.Value
+                }
+            }
+            if ($null -eq $state.PSObject.Properties['version']) {
+                $state | Add-Member -NotePropertyName version -NotePropertyValue 2
+            }
+            else {
+                $state.version = 2
+            }
+            $script:IgaContext.report.migrations.Add([pscustomobject]@{
+                contract = 'solution-state'
+                target = $SolutionId
+                fromVersion = $version
+                toVersion = 2
+                persisted = $false
+            }) | Out-Null
+        }
+
         return $state
     }
 
     [pscustomobject]@{
         solutionId = $SolutionId
-        version = 1
+        version = 2
         entries = @()
         staleEntries = @()
         bridgeAssignments = @()
+        retirementHistory = @()
         lastSuccessfulRunAt = $null
         lastExecutionMode = $null
     }
@@ -1348,6 +1525,9 @@ function Save-IgaSolutionState {
     $State.lastSuccessfulRunAt = Get-IgaUtcTimestamp
     $State.lastExecutionMode = $script:IgaContext.executionMode
     Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$SolutionId.json" -Value $State
+    foreach ($migration in @($script:IgaContext.report.migrations | Where-Object { $_.contract -eq 'solution-state' -and $_.target -eq $SolutionId })) {
+        $migration.persisted = $true
+    }
 }
 
 function Save-IgaRunReport {
@@ -2114,6 +2294,49 @@ function Test-IgaSkippableBridgeSourceException {
     $exceptionText -match 'Authorization_RequestDenied'
 }
 
+function Get-IgaBridgeFailurePolicy {
+    param([Parameter(Mandatory)][object]$Solution)
+
+    $source = [string](Get-IgaOptionalObjectPropertyValue -InputObject $Solution -PropertyName 'bridgeSource')
+    if ([string]::IsNullOrWhiteSpace($source)) {
+        $source = if ([string]$Solution.graphCollectionPath -like 'deviceManagement/*') { 'intune' } else { '' }
+    }
+    if (@('intune', 'defender') -notcontains $source) {
+        throw "Bridge solution '$($Solution.id)' must declare bridgeSource as intune or defender."
+    }
+
+    $policy = if ($source -eq 'intune') {
+        [string]$script:IgaContext.foundation.bridgeIntuneFailurePolicy
+    }
+    else {
+        [string]$script:IgaContext.foundation.bridgeDefenderFailurePolicy
+    }
+
+    if (@('warn', 'fail', 'skip') -notcontains $policy) {
+        throw "Bridge failure policy '$policy' for source '$source' must be warn, fail, or skip."
+    }
+
+    [pscustomobject]@{ source = $source; policy = $policy }
+}
+
+function Invoke-IgaBridgeFailurePolicy {
+    param(
+        [Parameter(Mandatory)][object]$Solution,
+        [Parameter(Mandatory)][string]$Phase,
+        [Parameter(Mandatory)][System.Exception]$Exception
+    )
+
+    $decision = Get-IgaBridgeFailurePolicy -Solution $Solution
+    if ($decision.policy -eq 'fail') { throw $Exception }
+
+    $status = if ($decision.policy -eq 'skip') { 'skipped' } else { 'degraded' }
+    Add-IgaCapabilityResult -Capability "$($decision.source)-bridge" -Status $status -Target $Solution.id -Message $Exception.Message
+    if ($decision.policy -eq 'warn') {
+        Add-IgaWarning -Code 'bridge-source-unavailable' -Target $Solution.id -Message "Skipping bridge $Phase because the $($decision.source) source is unavailable. $($Exception.Message)"
+    }
+    Add-IgaOperation -Action "skip-bridge-$Phase" -Target $Solution.id -Details "policy=$($decision.policy); source=$($decision.source)"
+}
+
 function Update-IgaAttributeSolutionState {
     param(
         [Parameter(Mandatory)]
@@ -2146,6 +2369,7 @@ function Update-IgaAttributeSolutionState {
             memberCount = $candidate.memberCount
             displayName = $candidate.displayName
             mailNickname = $candidate.mailNickname
+            objectId = Get-IgaOptionalObjectPropertyValue -InputObject $candidate -PropertyName 'objectId'
             firstSeenAt = if ($null -ne $priorEntry) { $priorEntry.firstSeenAt } else { $now }
             lastSeenAt = $now
             staleSince = $null
@@ -2174,19 +2398,72 @@ function Update-IgaAttributeSolutionState {
             $pendingApproval = $false
         }
 
+        $group = $null
+        $objectId = [string](Get-IgaOptionalObjectPropertyValue -InputObject $priorEntry -PropertyName 'objectId')
+        if ($pendingApproval -and [string]::IsNullOrWhiteSpace($objectId)) {
+            $group = Get-IgaGroupByMailNickname -MailNickname ([string]$priorEntry.mailNickname)
+            if ($null -ne $group -and (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id)) {
+                $objectId = [string]$group.id
+            }
+        }
+        $approvalToken = if ($pendingApproval -and -not [string]::IsNullOrWhiteSpace($objectId)) { Get-IgaRetirementApprovalToken -SolutionId $Solution.id -Value ([string]$priorEntry.value) -ObjectId $objectId } else { '' }
+        $approval = if (-not [string]::IsNullOrWhiteSpace($approvalToken)) { Get-IgaRetirementApproval -ApprovalToken $approvalToken } else { $null }
+        $retirementStatus = if ($null -ne $approval) { "approved-$($approval.action)" } elseif ($pendingApproval -and [string]::IsNullOrWhiteSpace($approvalToken)) { 'ownership-unverified' } elseif ($pendingApproval) { 'pending-approval' } else { 'stale' }
         $staleEntry = [pscustomobject]@{
             value = $priorEntry.value
             memberCount = $priorEntry.memberCount
             displayName = $priorEntry.displayName
             mailNickname = $priorEntry.mailNickname
+            objectId = $objectId
             firstSeenAt = $priorEntry.firstSeenAt
             lastSeenAt = $priorEntry.lastSeenAt
             staleSince = $staleSince
             pendingApproval = $pendingApproval
+            approvalToken = $approvalToken
+            retirementStatus = $retirementStatus
         }
 
         $staleEntries.Add($staleEntry) | Out-Null
-        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval
+        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval -ApprovalToken $approvalToken -RetirementStatus $retirementStatus
+
+        if ($null -ne $approval) {
+            if ($null -eq $group) { $group = Get-IgaGroupByMailNickname -MailNickname $staleEntry.mailNickname }
+            $action = [string]$approval.action
+            if ($null -eq $group -and $action -ne 'delete') {
+                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            }
+            if ($null -ne $group -and ([string]$group.id -ne $objectId -or -not (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id))) {
+                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            }
+
+            $script:IgaContext.report.lifecycle.approvedActions.Add([pscustomobject]@{
+                solutionId = $Solution.id
+                value = $staleEntry.value
+                approvalToken = $approvalToken
+                action = $action
+            }) | Out-Null
+            if ($action -eq 'delete') {
+                $targetName = if ($null -ne $group) { [string]$group.displayName } else { [string]$staleEntry.displayName }
+                Add-IgaOperation -Action 'delete-retired-group' -Target $targetName -Details $approvalToken
+                if (-not (Test-IgaPlanOnly) -and $null -ne $group) { Invoke-IgaGraphRequest -Method DELETE -Uri "/v1.0/groups/$($group.id)" | Out-Null }
+            }
+            else {
+                Add-IgaOperation -Action 'tombstone-retired-group' -Target $group.displayName -Details $approvalToken
+                if (-not (Test-IgaPlanOnly)) {
+                    Invoke-IgaGraphRequest -Method PATCH -Uri "/beta/groups/$($group.id)" -Body @{
+                        membershipRuleProcessingState = 'Paused'
+                        description = New-IgaManagedDescription -BaseDescription "Tombstoned retired group: $($staleEntry.value)" -SolutionId $Solution.id -Value $staleEntry.value -ObjectType 'group'
+                    } | Out-Null
+                }
+            }
+            $state.retirementHistory = @($state.retirementHistory) + @([pscustomobject]@{
+                approvalToken = $approvalToken
+                action = $action
+                value = $staleEntry.value
+                completedAt = $now
+            })
+            [void]$staleEntries.Remove($staleEntry)
+        }
     }
 
     $state.entries = $activeEntries.ToArray()
@@ -2403,6 +2680,7 @@ function Invoke-IgaAttributeGroupSolution {
             memberCount = $candidate.memberCount
             displayName = $displayName
             mailNickname = $mailNickname
+            objectId = $group.id
         }) | Out-Null
 
         $excludedProperty = $group.PSObject.Properties['igaManagementExcluded']
@@ -2446,8 +2724,7 @@ function Invoke-IgaBridgeAttributeGroupSolution {
                 throw
             }
 
-            Add-IgaWarning -Code 'bridge-source-unavailable' -Target $Solution.id -Message "Skipping bridge discovery because the source Graph collection is not available with the current tenant or permissions. $($_.Exception.Message)"
-            Add-IgaOperation -Action 'skip-bridge-discovery' -Target $Solution.id -Details $_.Exception.Message
+            Invoke-IgaBridgeFailurePolicy -Solution $Solution -Phase 'discovery' -Exception $_.Exception
         }
     }
 
@@ -2460,8 +2737,7 @@ function Invoke-IgaBridgeAttributeGroupSolution {
                 throw
             }
 
-            Add-IgaWarning -Code 'bridge-source-unavailable' -Target $Solution.id -Message "Skipping bridge maintenance because the source Graph collection is not available with the current tenant or permissions. $($_.Exception.Message)"
-            Add-IgaOperation -Action 'skip-bridge-maintenance' -Target $Solution.id -Details $_.Exception.Message
+            Invoke-IgaBridgeFailurePolicy -Solution $Solution -Phase 'maintenance' -Exception $_.Exception
         }
     }
 }
@@ -2904,16 +3180,18 @@ function Invoke-IgaReconciliation {
                 }
             }
             catch {
+                if ($_.Exception.Data['IgaImpactBlocked']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
                 Write-Error -ErrorRecord $_ -ErrorAction Continue
             }
         }
 
-        $script:IgaContext.report.status = if ($script:IgaContext.report.errors.Count -gt 0) { 'partial-failure' } else { 'succeeded' }
+        $script:IgaContext.report.status = if ($script:IgaContext.report.impact.blocked) { 'blocked-impact' } elseif ($script:IgaContext.report.errors.Count -gt 0) { 'partial-failure' } else { 'succeeded' }
     }
     catch {
-        $script:IgaContext.report.status = 'failed'
-        Add-IgaError -Code 'reconciliation-failed' -Message $_.Exception.Message
+        $impactBlocked = [bool]$_.Exception.Data['IgaImpactBlocked']
+        $script:IgaContext.report.status = if ($impactBlocked) { 'blocked-impact' } else { 'failed' }
+        Add-IgaError -Code $(if ($impactBlocked) { 'impact-gate-blocked' } else { 'reconciliation-failed' }) -Message $_.Exception.Message
         throw
     }
     finally {
