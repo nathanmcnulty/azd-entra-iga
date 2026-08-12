@@ -27,7 +27,7 @@ function Get-IgaStringList {
 
 function Get-IgaRequiredGraphPermissions {
     $repoRoot = Split-Path $PSScriptRoot -Parent
-    $configRoot = Join-Path $repoRoot 'src\config'
+    $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
     $foundation = Get-Content -Raw -Path (Join-Path $configRoot 'foundation.json') | ConvertFrom-Json -Depth 100
     $profiles = (Get-Content -Raw -Path (Join-Path $configRoot 'profiles.json') | ConvertFrom-Json -Depth 100).profiles
     $solutionFiles = Get-ChildItem -Path (Join-Path $configRoot 'solutions') -Filter '*.json' | Sort-Object Name
@@ -44,7 +44,8 @@ function Get-IgaRequiredGraphPermissions {
     }
 
     $profileIds = @(Get-IgaStringList -Value $env:IGA_PROFILE_IDS)
-    if ($profileIds.Count -eq 0) {
+    $profileIdsWereExplicit = $null -ne (Get-Item Env:IGA_PROFILE_IDS -ErrorAction SilentlyContinue)
+    if ($profileIds.Count -eq 0 -and $enabledIds.Count -eq 0 -and -not $profileIdsWereExplicit) {
         $profileIds = @($foundation.defaultProfiles)
     }
 
@@ -85,6 +86,10 @@ function Get-IgaRequiredGraphPermissions {
 }
 
 $requiredPermissions = Get-IgaRequiredGraphPermissions
+
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$graphModulePath = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'src') 'modules') 'Microsoft.Graph.Authentication') 'Microsoft.Graph.Authentication.psd1'
+Import-Module $graphModulePath -Force
 
 $graphAccessToken = az account get-access-token --resource-type ms-graph --query accessToken --output tsv
 if ([string]::IsNullOrWhiteSpace($graphAccessToken)) {

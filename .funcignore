@@ -1,0 +1,5 @@
+.git*
+.azure
+local.settings.json
+tests
+README.md

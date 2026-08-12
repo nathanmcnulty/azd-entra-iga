@@ -34,14 +34,16 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_SOLUTION_IDS` | Comma-separated solution IDs to enable directly | empty |
 | `IGA_PROFILE_IDS` | Comma-separated profile IDs to expand into solutions | `starter-core` |
 | `IGA_RECONCILE_SCHEDULE` | Timer schedule for the reconciler | `0 */30 * * * *` |
-| `IGA_DISCOVERY_SCHEDULE` | Timer schedule for discovery-only runs | `0 0 2 * * *` |
+| `IGA_DISCOVERY_SCHEDULE` | Timer schedule for discovery-only runs | `0 10 2 * * *` |
 | `IGA_STATE_CONTAINER_NAME` | Blob container used to persist per-solution state | `iga-state` |
 | `IGA_REPORTS_CONTAINER_NAME` | Blob container used to persist latest and historical run reports | `iga-reports` |
 | `IGA_RETIREMENT_GRACE_DAYS` | Days a stale discovered value waits before it is flagged for retirement approval | `14` |
 | `IGA_GROUP_OWNER_OBJECT_IDS` | Comma-separated owner object IDs applied to managed groups | empty |
+| `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` | Comma-separated user or service-principal object IDs added to each secure-app allow-group | empty |
 | `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation | `[iga:do-not-manage]` |
 | `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
-| `IGA_RUN_POSTPROVISION_RECONCILE` | When `true`, the post-provision hook immediately invokes the HTTP reconcile function | `true` |
+| `IGA_RUN_POSTDEPLOY_RECONCILE` | When `true`, the post-deploy hook invokes the HTTP reconcile function after code deployment | `true` |
+| `IGA_ENABLE_DELETE_LOCK` | Protect the resource group with a `CanNotDelete` lock | `true` |
 | `IGA_LOGICAPP_SCENARIO_IDS` | Comma-separated Logic App scenarios to deploy | `maintenance-webhook,daily-discovery-reconcile` |
 
 ### Built-in profile
@@ -186,6 +188,8 @@ The secure app solutions:
 - add the group to the dedicated catalog
 - create an access package for that group
 
+Requiring assignment is intentional for these commonly abused administrative clients. Users receive access by temporary allow-group membership, ideally through an access package and/or PIM for Groups. Set `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` to seed trusted administrators during deployment. Bootstrap reconciliation is additive and never removes existing members.
+
 The starter intentionally **does not create user-facing request policies** for secure app packages by default. Those policies are tenant-specific and should be added through config once the approver/requestor model is known.
 
 ## Config files
@@ -245,10 +249,17 @@ This starter is designed so `azd up` can be the normal update path:
 
 1. Bicep updates Azure resources idempotently.
 2. The Function App deployment updates the reconciliation code and bundled config.
-3. The post-provision hook can grant missing Graph app roles and trigger an immediate reconcile.
-4. The HTTP reconcile function also supports `planOnly=true` for dry-run style reporting.
+3. The post-provision hook waits for Azure RBAC propagation and can grant missing Graph app roles.
+4. The post-deploy hook triggers reconciliation only after the Function code is available.
+5. The HTTP reconcile function also supports `planOnly=true` for dry-run style reporting.
 
 That gives you one flow for first deployment, bug fixes, and incremental solution additions.
+
+Set `IGA_PROFILE_IDS` to an explicit empty value when you want `IGA_SOLUTION_IDS` to be the complete selection rather than layering direct solutions on the default profile.
+
+Reconciliation uses a blob lease to prevent overlapping timers, Logic Apps, or deployment hooks from mutating the same Entra state concurrently. Run reports include `succeeded`, `partial-failure`, `failed`, or concurrent-skip status and persist the current retirement candidates to `iga-reports/pending-approval.json`.
+
+The resource-group delete lock is enabled by default. Set `IGA_ENABLE_DELETE_LOCK=false` and run `azd provision` before `azd down`, or remove the lock explicitly for disposable environments.
 
 The self-building guardrails are meant to keep reruns resilient:
 
