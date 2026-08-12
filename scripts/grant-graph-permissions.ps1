@@ -7,87 +7,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Get-IgaStringList {
-    param(
-        [AllowNull()]
-        [AllowEmptyString()]
-        [string]$Value
-    )
-
-    if ([string]::IsNullOrWhiteSpace($Value)) {
-        return @()
-    }
-
-    @(
-        $Value.Split(',', [System.StringSplitOptions]::RemoveEmptyEntries) |
-            ForEach-Object { $_.Trim() } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-}
-
-function Get-IgaRequiredGraphPermissions {
-    $repoRoot = Split-Path $PSScriptRoot -Parent
-    $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
-    $foundation = Get-Content -Raw -Path (Join-Path $configRoot 'foundation.json') | ConvertFrom-Json -Depth 100
-    $profiles = (Get-Content -Raw -Path (Join-Path $configRoot 'profiles.json') | ConvertFrom-Json -Depth 100).profiles
-    $solutionFiles = Get-ChildItem -Path (Join-Path $configRoot 'solutions') -Filter '*.json' | Sort-Object Name
-    $solutions = @($solutionFiles | ForEach-Object { Get-Content -Raw -Path $_.FullName | ConvertFrom-Json -Depth 100 })
-
-    $solutionMap = @{}
-    foreach ($solution in $solutions) {
-        $solutionMap[$solution.id] = $solution
-    }
-
-    $enabledIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($solutionId in @(Get-IgaStringList -Value $env:IGA_SOLUTION_IDS)) {
-        [void]$enabledIds.Add($solutionId)
-    }
-
-    $profileIds = @(Get-IgaStringList -Value $env:IGA_PROFILE_IDS)
-    $profileIdsWereExplicit = $null -ne (Get-Item Env:IGA_PROFILE_IDS -ErrorAction SilentlyContinue)
-    if ($profileIds.Count -eq 0 -and $enabledIds.Count -eq 0 -and -not $profileIdsWereExplicit) {
-        $profileIds = @($foundation.defaultProfiles)
-    }
-
-    foreach ($profileId in $profileIds) {
-        $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
-        if ($null -eq $profile) {
-            throw "Unknown profileId '$profileId' while resolving Graph permissions."
-        }
-
-        foreach ($solutionId in @($profile.solutions)) {
-            [void]$enabledIds.Add($solutionId)
-        }
-    }
-
-    $permissions = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($permissionName in @($foundation.requiredGraphApplicationPermissions)) {
-        [void]$permissions.Add($permissionName)
-    }
-
-    foreach ($solutionId in $enabledIds) {
-        if (-not $solutionMap.ContainsKey($solutionId)) {
-            throw "Unknown solutionId '$solutionId' while resolving Graph permissions."
-        }
-
-        $permissionProperty = $solutionMap[$solutionId].PSObject.Properties['requiredGraphApplicationPermissions']
-        if ($null -eq $permissionProperty) {
-            continue
-        }
-
-        foreach ($permissionName in @($permissionProperty.Value)) {
-            if (-not [string]::IsNullOrWhiteSpace([string]$permissionName)) {
-                [void]$permissions.Add([string]$permissionName)
-            }
-        }
-    }
-
-    @($permissions | Sort-Object)
-}
-
-$requiredPermissions = Get-IgaRequiredGraphPermissions
-
 $repoRoot = Split-Path $PSScriptRoot -Parent
+$configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
+. (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
+$requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot
 $graphModulePath = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'src') 'modules') 'Microsoft.Graph.Authentication') 'Microsoft.Graph.Authentication.psd1'
 Import-Module $graphModulePath -Force
 

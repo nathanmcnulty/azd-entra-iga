@@ -618,6 +618,35 @@ function Test-IgaPlanOnly {
     [bool]$script:IgaContext.planOnly
 }
 
+function Get-IgaRetryAfterSeconds {
+        param(
+            [AllowNull()]
+            [object]$Headers
+        )
+
+        if ($null -eq $Headers) {
+            return $null
+        }
+
+        $retryAfter = $Headers['Retry-After']
+        if ($null -eq $retryAfter) {
+            return $null
+        }
+
+        $retryAfterValue = [string](@($retryAfter)[0])
+        $seconds = 0
+        if ([int]::TryParse($retryAfterValue, [ref]$seconds)) {
+            return [math]::Max(0, $seconds)
+        }
+
+        $retryAt = [datetime]::MinValue
+        if ([datetime]::TryParse($retryAfterValue, [ref]$retryAt)) {
+            return [math]::Max(0, [int][math]::Ceiling(($retryAt.ToUniversalTime() - (Get-Date).ToUniversalTime()).TotalSeconds))
+        }
+
+        $null
+}
+
 function Connect-IgaGraph {
     if ($script:GraphConnected) {
         return
@@ -683,14 +712,8 @@ function Invoke-IgaGraphRequest {
             }
 
             $responseHeadersProperty = $_.Exception.PSObject.Properties['ResponseHeaders']
-            if ($null -ne $responseHeadersProperty -and $null -ne $responseHeadersProperty.Value) {
-                $retryAfterHeader = $responseHeadersProperty.Value['Retry-After']
-                if ($null -ne $retryAfterHeader -and $retryAfterHeader.Count -gt 0) {
-                    $parsedRetryAfter = 0
-                    if ([int]::TryParse([string]$retryAfterHeader[0], [ref]$parsedRetryAfter)) {
-                        $retryAfterSeconds = $parsedRetryAfter
-                    }
-                }
+            if ($null -ne $responseHeadersProperty) {
+                $retryAfterSeconds = Get-IgaRetryAfterSeconds -Headers $responseHeadersProperty.Value
             }
 
             if (($statusCode -ne 429 -and $statusCode -ne 503) -or $attempt -eq $maxAttempts) {
@@ -1148,6 +1171,26 @@ function Get-IgaGroupByMailNickname {
     $groups | Select-Object -First 1
 }
 
+function Get-IgaManagedMetadata {
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Description
+    )
+
+    $metadata = @{}
+    foreach ($line in ([string]$Description -split "`r?`n")) {
+        $separatorIndex = $line.IndexOf('=')
+        if ($separatorIndex -le 0) {
+            continue
+        }
+
+        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
+    }
+
+    $metadata
+}
+
 function New-IgaManagedDescription {
     param(
         [Parameter(Mandatory)]
@@ -1188,15 +1231,7 @@ function Test-IgaManagedGroupOwnership {
         return $false
     }
 
-    $metadata = @{}
-    foreach ($line in ([string]$Group.description -split "`r?`n")) {
-        $separatorIndex = $line.IndexOf('=')
-        if ($separatorIndex -le 0) {
-            continue
-        }
-
-        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
-    }
+    $metadata = Get-IgaManagedMetadata -Description $Group.description
 
     $metadata['ManagedBy'] -eq 'azd-entra-iga' -and $metadata['SolutionId'] -eq $SolutionId
 }
