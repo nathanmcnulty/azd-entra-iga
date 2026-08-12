@@ -302,16 +302,25 @@ $healthReport = [ordered]@{
         [pscustomobject]@{ code = 'bootstrap-identity-unresolved'; target = 'group-a'; message = 'bootstrap unavailable' }
     )
     errors = @([pscustomobject]@{ code = 'solution-reconciliation-failed'; target = 'secure-app-a'; message = 'failed' })
-    lifecycle = [ordered]@{ pendingApproval = @([pscustomobject]@{ solutionId = 'dynamic-a' }) }
+    migrations = @([pscustomobject]@{ contract = 'solution-state'; target = 'dynamic-a'; persisted = $true })
+    impact = [ordered]@{ mutationCount = 2; blocked = $true }
+    lifecycle = [ordered]@{
+        pendingApproval = @([pscustomobject]@{ solutionId = 'dynamic-a' })
+        approvedActions = @([pscustomobject]@{ solutionId = 'dynamic-a'; action = 'tombstone' })
+    }
     health = $null
 }
 $module = Import-IgaTestModule
 Invoke-IgaModule $module { param($Report) Complete-IgaReportHealth -Report $Report } @($healthReport)
-Assert-IgaEqual 'Health schema version' $healthReport.health.schemaVersion 1
+Assert-IgaEqual 'Health schema version' $healthReport.health.schemaVersion 2
 Assert-IgaEqual 'Health pending retirement count' $healthReport.health.pendingRetirementCount 1
 Assert-IgaEqual 'Health membership count' $healthReport.health.membershipChangeCount 2
 Assert-IgaEqual 'Health authorization warning count' $healthReport.health.authorizationWarningCount 1
 Assert-IgaEqual 'Health unresolved bootstrap count' $healthReport.health.unresolvedBootstrapCount 1
+Assert-IgaEqual 'Health projected mutation count' $healthReport.health.projectedMutationCount 2
+Assert-IgaTrue 'Health impact blocked' $healthReport.health.impactBlocked
+Assert-IgaEqual 'Health migration count' $healthReport.health.migrationCount 1
+Assert-IgaEqual 'Health approved retirement count' $healthReport.health.approvedRetirementCount 1
 Assert-IgaTrue 'Health omits raw operation details' (-not (($healthReport.health | ConvertTo-Json -Depth 20) -match 'redacted-by-summary'))
 
 $workflowJson = Get-Content -Raw -Path (Join-Path $repoRoot 'src\config\workflow-scenarios.json')
@@ -326,6 +335,114 @@ Assert-IgaTrue 'Postdeploy guards excluded local callers' ($postdeploy -match 'I
 Assert-IgaTrue 'Easy Auth requires authentication' ($authBicep -match 'requireAuthentication: true')
 Assert-IgaTrue 'Monitoring covers health trace' ($monitoringBicep -match 'IgaReconciliationHealth')
 Assert-IgaTrue 'Monitoring uses largest per-target membership change' ($monitoringBicep -match 'Health\.largestMembershipChange')
+
+$module = Import-IgaTestModule
+$bridgePolicies = Invoke-IgaModule $module {
+    $script:IgaContext = @{
+        foundation = [pscustomobject]@{ bridgeIntuneFailurePolicy = 'warn'; bridgeDefenderFailurePolicy = 'fail' }
+        report = [ordered]@{
+            capabilities = [System.Collections.Generic.List[object]]::new()
+            warnings = [System.Collections.Generic.List[object]]::new()
+            operations = [System.Collections.Generic.List[object]]::new()
+            impact = [ordered]@{ mutationCount = 0; byAction = [ordered]@{}; byTarget = [ordered]@{}; blocked = $false; blockedReason = $null }
+        }
+        planOnly = $false
+    }
+    $solution = [pscustomobject]@{ id = 'bridge-test'; bridgeSource = 'intune' }
+    Invoke-IgaBridgeFailurePolicy -Solution $solution -Phase 'discovery' -Exception ([System.Exception]::new('Forbidden'))
+    [pscustomobject]@{ capability = $script:IgaContext.report.capabilities[0]; warning = $script:IgaContext.report.warnings[0] }
+}
+Assert-IgaEqual 'Bridge warn policy capability status' $bridgePolicies.capability.status 'degraded'
+Assert-IgaEqual 'Bridge warn policy warning code' $bridgePolicies.warning.code 'bridge-source-unavailable'
+
+$module = Import-IgaTestModule
+$stateMigration = Invoke-IgaModule $module {
+    $script:IgaContext = @{ planOnly = $true; foundation = [pscustomobject]@{ stateContainerName = 'state' }; report = [ordered]@{ migrations = [System.Collections.Generic.List[object]]::new() } }
+    Set-Item Function:Read-IgaPersistedJson { [pscustomobject]@{ solutionId = 'legacy'; version = 1; entries = @() } }
+    $state = Get-IgaSolutionState -SolutionId 'legacy'
+    [pscustomobject]@{ state = $state; migration = $script:IgaContext.report.migrations[0] }
+}
+Assert-IgaEqual 'State migration target version' $stateMigration.state.version 2
+Assert-IgaEqual 'State migration adds retirement history' @($stateMigration.state.retirementHistory).Count 0
+Assert-IgaTrue 'Plan-only state migration is not persisted' (-not $stateMigration.migration.persisted)
+
+$module = Import-IgaTestModule
+Assert-IgaThrows 'Future state version rejected' {
+    Invoke-IgaModule $module {
+        $script:IgaContext = @{ planOnly = $true; foundation = [pscustomobject]@{ stateContainerName = 'state' }; report = [ordered]@{ migrations = [System.Collections.Generic.List[object]]::new() } }
+        Set-Item Function:Read-IgaPersistedJson { [pscustomobject]@{ solutionId = 'future'; version = 99 } }
+        Get-IgaSolutionState -SolutionId 'future'
+    }
+} '*unsupported version 99*'
+
+$module = Import-IgaTestModule
+$approvalToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+$approvalTokenAgain = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+Assert-IgaEqual 'Retirement approval token is deterministic' $approvalToken $approvalTokenAgain
+Assert-IgaEqual 'Retirement approval token length' $approvalToken.Length 24
+$differentObjectToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '22222222-2222-2222-2222-222222222222' }
+Assert-IgaTrue 'Retirement approval token binds immutable object ID' ($approvalToken -ne $differentObjectToken)
+
+$module = Import-IgaTestModule
+$impact = Invoke-IgaModule $module {
+    $script:IgaContext = @{
+        planOnly = $true
+        foundation = [pscustomobject]@{ maxMutationsPerRun = 1; maxMutationsPerTarget = 1 }
+        report = [ordered]@{
+            operations = [System.Collections.Generic.List[object]]::new()
+            impact = [ordered]@{ mutationCount = 0; byAction = [ordered]@{}; byTarget = [ordered]@{}; blocked = $false; blockedReason = $null }
+        }
+    }
+    Add-IgaOperation -Action 'create-group' -Target 'group-a'
+    Add-IgaOperation -Action 'update-group' -Target 'group-a'
+    $script:IgaContext.report.impact
+}
+Assert-IgaEqual 'Impact gate counts mutations' $impact.mutationCount 2
+Assert-IgaTrue 'Plan-only impact gate reports blocked projection' $impact.blocked
+
+$module = Import-IgaTestModule
+$mutationCoverage = Invoke-IgaModule $module {
+    $script:IgaContext = @{
+        planOnly = $true
+        foundation = [pscustomobject]@{ maxMutationsPerRun = 0; maxMutationsPerTarget = 0 }
+        report = [ordered]@{
+            operations = [System.Collections.Generic.List[object]]::new()
+            impact = [ordered]@{ mutationCount = 0; byAction = [ordered]@{}; byTarget = [ordered]@{}; blocked = $false; blockedReason = $null }
+        }
+    }
+    $actions = @(
+        'add-group-owner', 'add-bootstrap-group-member', 'create-group', 'update-group',
+        'delete-retired-group', 'tombstone-retired-group', 'create-catalog', 'create-catalog-resource',
+        'create-access-package', 'update-access-package', 'create-role-scope', 'create-access-package-policy',
+        'update-access-package-policy', 'create-automation-policy', 'add-access-package-assignment',
+        'remove-access-package-assignment', 'set-device-extension-attribute', 'create-service-principal',
+        'require-app-assignment', 'configure-pim-group-policy', 'update-pim-group-policy-rule',
+        'create-pim-group-eligibility', 'create-app-role-assignment'
+    )
+    foreach ($action in $actions) { Add-IgaOperation -Action $action -Target "target-$action" }
+    [pscustomobject]@{ expected = $actions.Count; actual = $script:IgaContext.report.impact.mutationCount }
+}
+Assert-IgaEqual 'Impact gate covers every Graph mutation action' $mutationCoverage.actual $mutationCoverage.expected
+
+$module = Import-IgaTestModule
+Assert-IgaThrows 'Non-plan impact gate blocks before Graph mutation' {
+    Invoke-IgaModule $module {
+        $script:IgaContext = @{
+            planOnly = $false
+            foundation = [pscustomobject]@{ maxMutationsPerRun = 0; maxMutationsPerTarget = 0 }
+            report = [ordered]@{ impact = [ordered]@{ mutationCount = 0; byAction = [ordered]@{}; byTarget = [ordered]@{}; blocked = $false; blockedReason = $null } }
+        }
+        Invoke-IgaGraphRequest -Method POST -Uri '/v1.0/groups' -Body @{}
+    }
+} '*was not preceded by an approved impact-gate operation*'
+
+$module = Import-IgaTestModule
+Assert-IgaThrows 'Unknown bridge source is rejected' {
+    Invoke-IgaModule $module {
+        $script:IgaContext = @{ foundation = [pscustomobject]@{ bridgeIntuneFailurePolicy = 'warn'; bridgeDefenderFailurePolicy = 'warn' } }
+        Get-IgaBridgeFailurePolicy -Solution ([pscustomobject]@{ id = 'bridge-unknown'; graphCollectionPath = 'security/alerts' })
+    }
+} '*must declare bridgeSource as intune or defender*'
 
 $savedProfileIds = $env:IGA_PROFILE_IDS
 $savedSolutionIds = $env:IGA_SOLUTION_IDS

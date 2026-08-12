@@ -58,6 +58,23 @@ param igaReportsContainerName string = 'iga-reports'
 @description('Days a discovered value can remain absent before it is flagged for retirement approval.')
 param igaRetirementGraceDays string = '14'
 
+@description('Maximum projected mutating operations allowed in one non-plan reconciliation. Set to 0 for unlimited.')
+param igaMaxMutationsPerRun string = '100'
+
+@description('Maximum projected mutating operations allowed against one target in one non-plan reconciliation. Set to 0 for unlimited.')
+param igaMaxMutationsPerTarget string = '25'
+
+@allowed(['warn', 'fail', 'skip'])
+@description('Behavior when an enabled Intune bridge source is unavailable.')
+param igaIntuneBridgeFailurePolicy string = 'warn'
+
+@allowed(['warn', 'fail', 'skip'])
+@description('Behavior when an enabled Defender bridge source is unavailable.')
+param igaDefenderBridgeFailurePolicy string = 'warn'
+
+@description('Explicit retirement approvals as JSON objects with approvalToken and action (tombstone or delete).')
+param igaRetirementApprovalsJson string = '[]'
+
 @description('Comma-separated directory object IDs that should be assigned as owners to managed groups.')
 param igaGroupOwnerObjectIds string = ''
 
@@ -320,6 +337,11 @@ module api './app/api.bicep' = {
       IGA_STATE_CONTAINER_NAME: igaStateContainerName
       IGA_REPORTS_CONTAINER_NAME: igaReportsContainerName
       IGA_RETIREMENT_GRACE_DAYS: igaRetirementGraceDays
+      IGA_MAX_MUTATIONS_PER_RUN: igaMaxMutationsPerRun
+      IGA_MAX_MUTATIONS_PER_TARGET: igaMaxMutationsPerTarget
+      IGA_INTUNE_BRIDGE_FAILURE_POLICY: igaIntuneBridgeFailurePolicy
+      IGA_DEFENDER_BRIDGE_FAILURE_POLICY: igaDefenderBridgeFailurePolicy
+      IGA_RETIREMENT_APPROVALS_JSON: igaRetirementApprovalsJson
       IGA_GROUP_OWNER_OBJECT_IDS: igaGroupOwnerObjectIds
       IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS: igaSecureAppBootstrapMemberObjectIds
       IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES: igaSecureAppBootstrapIdentityReferences

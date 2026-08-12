@@ -16,7 +16,7 @@ foreach ($entry in @($manifest.files)) {
         throw "Vendored module file is missing: $($entry.path)"
     }
 
-    $file = Get-Item -LiteralPath $path
+    $file = Get-Item -LiteralPath $path -Force
     if ($file.Length -ne [long]$entry.size) {
         throw "Vendored module file size mismatch: $($entry.path)"
     }
@@ -27,7 +27,17 @@ foreach ($entry in @($manifest.files)) {
     }
 }
 
-$actualPaths = @(Get-ChildItem -LiteralPath $ModuleRoot -File -Recurse | ForEach-Object { $_.FullName.Substring($ModuleRoot.Length + 1).Replace('\', '/') })
+$repositoryRoot = Split-Path (Split-Path $ModuleRoot -Parent) -Parent
+$actualPaths = @(
+    Get-ChildItem -LiteralPath $ModuleRoot -File -Recurse -Force | ForEach-Object {
+        $relativePath = $_.FullName.Substring($ModuleRoot.Length + 1).Replace('\', '/')
+        $repositoryRelativePath = $_.FullName.Substring($repositoryRoot.Length + 1)
+        & git -C $repositoryRoot check-ignore -q -- $repositoryRelativePath
+        if ($LASTEXITCODE -ne 0) {
+            $relativePath
+        }
+    }
+)
 foreach ($path in $actualPaths) {
     if (-not $expectedPaths.Contains($path)) {
         throw "Vendored module contains an unmanifested file: $path"

@@ -13,6 +13,8 @@ param authorizationWarningThreshold int = 3
 param unresolvedBootstrapThreshold int = 1
 param pendingRetirementThreshold int = 1
 param largeMembershipChangeThreshold int = 25
+param blockedImpactThreshold int = 1
+param approvedRetirementThreshold int = 1
 
 var healthProjection = '''
 AppTraces
@@ -133,5 +135,41 @@ resource largeMembershipChangeAlert 'Microsoft.Insights/scheduledQueryRules@2021
     autoMitigate: true
     criteria: { allOf: [{ query: '${healthProjection}| summarize MembershipChanges=max(toint(Health.largestMembershipChange))', timeAggregation: 'Maximum', metricMeasureColumn: 'MembershipChanges', operator: 'GreaterThanOrEqual', threshold: largeMembershipChangeThreshold, failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 } }] }
     actions: { actionGroups: actionGroupIds }
+  }
+}
+
+resource blockedImpactAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
+    name: 'iga-reconciliation-impact-blocked'
+    location: location
+    tags: tags
+    properties: {
+      displayName: 'IGA reconciliation blocked by impact gate'
+      description: 'Detects runs where projected mutations exceeded the configured safety thresholds.'
+      enabled: true
+      severity: severity
+      evaluationFrequency: evaluationFrequency
+      windowSize: windowSize
+      scopes: [logAnalyticsWorkspaceId]
+      autoMitigate: true
+      criteria: { allOf: [{ query: '${healthProjection}| where tobool(Health.impactBlocked)', timeAggregation: 'Count', operator: 'GreaterThanOrEqual', threshold: blockedImpactThreshold, failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 } }] }
+      actions: { actionGroups: actionGroupIds }
+    }
+}
+
+resource approvedRetirementAlert 'Microsoft.Insights/scheduledQueryRules@2021-08-01' = {
+    name: 'iga-reconciliation-approved-retirement'
+    location: location
+    tags: tags
+    properties: {
+      displayName: 'IGA approved retirement action executed'
+      description: 'Detects explicit tombstone or delete retirement actions for operator review.'
+      enabled: true
+      severity: severity
+      evaluationFrequency: evaluationFrequency
+      windowSize: windowSize
+      scopes: [logAnalyticsWorkspaceId]
+      autoMitigate: false
+      criteria: { allOf: [{ query: '${healthProjection}| summarize Approved=max(toint(Health.approvedRetirementCount))', timeAggregation: 'Maximum', metricMeasureColumn: 'Approved', operator: 'GreaterThanOrEqual', threshold: approvedRetirementThreshold, failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 } }] }
+      actions: { actionGroups: actionGroupIds }
   }
 }
