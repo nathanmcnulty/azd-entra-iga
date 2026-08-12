@@ -102,6 +102,8 @@ The Function App uses a managed identity and Microsoft Graph REST through `Micro
 
 On Linux Flex Consumption, PowerShell managed dependencies are not supported for this workload. The app vendors `Microsoft.Graph.Authentication` under `src\modules\` and imports it explicitly at runtime.
 
+The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
+
 The managed identity needs Microsoft Graph **application** permissions for the enabled solutions:
 
 - `Application.ReadWrite.All`
@@ -330,6 +332,26 @@ azd auth login
 azd env new <environment-name>
 azd up
 ```
+
+## Development and validation
+
+The test suite is dependency-free and does not contact Azure or Microsoft Graph. It exercises Graph pagination and retry semantics, Blob lease concurrency, ownership safeguards, additive bootstrap membership, assignment filtering, discovery and partial-failure paths, durable reports, HTTP payload/error contracts, dynamic-rule escaping, metadata parsing, and Graph permission selection.
+
+```powershell
+pwsh .\tests\IgaCore.Tests.ps1
+pwsh .\scripts\Test-Repository.ps1
+az bicep build --file .\infra\main.bicep --stdout | Out-Null
+```
+
+`Test-Repository.ps1` also parses PowerShell and JSON, verifies config references and private helper scope, rejects tracked generated output, compares runtime solution selection with permission-grant selection, and verifies the vendored module integrity manifest. GitHub Actions runs the same checks on pull requests.
+
+When updating the vendored authentication module, review the upstream release and license first, then run:
+
+```powershell
+pwsh .\scripts\Update-VendoredGraphAuthentication.ps1 -Version <version>
+```
+
+Commit the updated module files, provenance version, and regenerated integrity manifest together. The Function deployment excludes tests and repository documentation through `.funcignore`, while retaining only the application modules and config required at runtime.
 
 To enable only specific solutions:
 

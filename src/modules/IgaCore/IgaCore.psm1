@@ -705,6 +705,35 @@ function Test-IgaPlanOnly {
     [bool]$script:IgaContext.planOnly
 }
 
+function Get-IgaRetryAfterSeconds {
+        param(
+            [AllowNull()]
+            [object]$Headers
+        )
+
+        if ($null -eq $Headers) {
+            return $null
+        }
+
+        $retryAfter = $Headers['Retry-After']
+        if ($null -eq $retryAfter) {
+            return $null
+        }
+
+        $retryAfterValue = [string](@($retryAfter)[0])
+        $seconds = 0
+        if ([int]::TryParse($retryAfterValue, [ref]$seconds)) {
+            return [math]::Max(0, $seconds)
+        }
+
+        $retryAt = [datetime]::MinValue
+        if ([datetime]::TryParse($retryAfterValue, [ref]$retryAt)) {
+            return [math]::Max(0, [int][math]::Ceiling(($retryAt.ToUniversalTime() - (Get-Date).ToUniversalTime()).TotalSeconds))
+        }
+
+        $null
+}
+
 function Connect-IgaGraph {
     if ($script:GraphConnected) {
         return
@@ -770,14 +799,8 @@ function Invoke-IgaGraphRequest {
             }
 
             $responseHeadersProperty = $_.Exception.PSObject.Properties['ResponseHeaders']
-            if ($null -ne $responseHeadersProperty -and $null -ne $responseHeadersProperty.Value) {
-                $retryAfterHeader = $responseHeadersProperty.Value['Retry-After']
-                if ($null -ne $retryAfterHeader -and $retryAfterHeader.Count -gt 0) {
-                    $parsedRetryAfter = 0
-                    if ([int]::TryParse([string]$retryAfterHeader[0], [ref]$parsedRetryAfter)) {
-                        $retryAfterSeconds = $parsedRetryAfter
-                    }
-                }
+            if ($null -ne $responseHeadersProperty) {
+                $retryAfterSeconds = Get-IgaRetryAfterSeconds -Headers $responseHeadersProperty.Value
             }
 
             if (($statusCode -ne 429 -and $statusCode -ne 503) -or $attempt -eq $maxAttempts) {
@@ -814,56 +837,6 @@ function Get-IgaGraphCollection {
                 $items.Add($item) | Out-Null
             }
 
-            function Resolve-IgaBootstrapUserReferences {
-                param(
-                    [string[]]$References = @()
-                )
-
-                $resolvedObjectIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-                $uniqueReferences = @($References | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
-
-                foreach ($reference in $uniqueReferences) {
-                    $referenceType = if (Test-IgaDirectoryObjectId -Value $reference) { 'objectId' } else { 'userPrincipalName' }
-                    try {
-                        if ($referenceType -eq 'objectId') {
-                            $encodedId = [uri]::EscapeDataString($reference)
-                            $matches = @((Invoke-IgaGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/users/$encodedId?`$select=id,userPrincipalName,userType,accountEnabled"))
-                        }
-                        else {
-                            if ($reference -notmatch '^[^@\s]+@[^@\s]+$') {
-                                Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'malformed' -Message 'The identity reference is neither an Entra object ID nor a valid UPN.'
-                                continue
-                            }
-
-                            $escapedUpn = $reference.Replace("'", "''")
-                            $filter = [uri]::EscapeDataString("userPrincipalName eq '$escapedUpn'")
-                            $matches = @(Get-IgaGraphCollection -Uri "https://graph.microsoft.com/v1.0/users?`$filter=$filter&`$select=id,userPrincipalName,userType,accountEnabled&`$top=2")
-                        }
-
-                        if ($matches.Count -eq 0) {
-                            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message 'No Entra user matched the identity reference.'
-                            continue
-                        }
-
-                        if ($matches.Count -gt 1) {
-                            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'ambiguous' -Message 'More than one Entra user matched the identity reference.'
-                            continue
-                        }
-
-                        $user = $matches[0]
-                        $usability = Get-IgaBootstrapUserUsability -User $user
-                        Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status $usability.code -ObjectId ([string]$user.id) -UserPrincipalName ([string]$user.userPrincipalName) -Message $usability.message
-                        if ($usability.usable) {
-                            $resolvedObjectIds.Add([string]$user.id) | Out-Null
-                        }
-                    }
-                    catch {
-                        Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message $_.Exception.Message
-                    }
-                }
-
-                @($resolvedObjectIds)
-            }
         }
 
         $nextLinkProperty = $response.PSObject.Properties['@odata.nextLink']
@@ -876,6 +849,57 @@ function Get-IgaGraphCollection {
     }
 
     $items.ToArray()
+}
+
+function Resolve-IgaBootstrapUserReferences {
+    param(
+        [string[]]$References = @()
+    )
+
+    $resolvedObjectIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    $uniqueReferences = @($References | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+
+    foreach ($reference in $uniqueReferences) {
+        $referenceType = if (Test-IgaDirectoryObjectId -Value $reference) { 'objectId' } else { 'userPrincipalName' }
+        try {
+            if ($referenceType -eq 'objectId') {
+                $encodedId = [uri]::EscapeDataString($reference)
+                $matches = @((Invoke-IgaGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/users/$encodedId?`$select=id,userPrincipalName,userType,accountEnabled"))
+            }
+            else {
+                if ($reference -notmatch '^[^@\s]+@[^@\s]+$') {
+                    Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'malformed' -Message 'The identity reference is neither an Entra object ID nor a valid UPN.'
+                    continue
+                }
+
+                $escapedUpn = $reference.Replace("'", "''")
+                $filter = [uri]::EscapeDataString("userPrincipalName eq '$escapedUpn'")
+                $matches = @(Get-IgaGraphCollection -Uri "https://graph.microsoft.com/v1.0/users?`$filter=$filter&`$select=id,userPrincipalName,userType,accountEnabled&`$top=2")
+            }
+
+            if ($matches.Count -eq 0) {
+                Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message 'No Entra user matched the identity reference.'
+                continue
+            }
+
+            if ($matches.Count -gt 1) {
+                Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'ambiguous' -Message 'More than one Entra user matched the identity reference.'
+                continue
+            }
+
+            $user = $matches[0]
+            $usability = Get-IgaBootstrapUserUsability -User $user
+            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status $usability.code -ObjectId ([string]$user.id) -UserPrincipalName ([string]$user.userPrincipalName) -Message $usability.message
+            if ($usability.usable) {
+                $resolvedObjectIds.Add([string]$user.id) | Out-Null
+            }
+        }
+        catch {
+            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message $_.Exception.Message
+        }
+    }
+
+    @($resolvedObjectIds)
 }
 
 function Get-IgaFoundationConfig {
@@ -1294,6 +1318,26 @@ function Get-IgaGroupByMailNickname {
     $groups | Select-Object -First 1
 }
 
+function Get-IgaManagedMetadata {
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Description
+    )
+
+    $metadata = @{}
+    foreach ($line in ([string]$Description -split "`r?`n")) {
+        $separatorIndex = $line.IndexOf('=')
+        if ($separatorIndex -le 0) {
+            continue
+        }
+
+        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
+    }
+
+    $metadata
+}
+
 function New-IgaManagedDescription {
     param(
         [Parameter(Mandatory)]
@@ -1334,15 +1378,7 @@ function Test-IgaManagedGroupOwnership {
         return $false
     }
 
-    $metadata = @{}
-    foreach ($line in ([string]$Group.description -split "`r?`n")) {
-        $separatorIndex = $line.IndexOf('=')
-        if ($separatorIndex -le 0) {
-            continue
-        }
-
-        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
-    }
+    $metadata = Get-IgaManagedMetadata -Description $Group.description
 
     $metadata['ManagedBy'] -eq 'azd-entra-iga' -and $metadata['SolutionId'] -eq $SolutionId
 }
@@ -2743,15 +2779,15 @@ function Invoke-IgaReconciliation {
             return $script:IgaContext.report
         }
 
-        $bootstrapReferences = @($foundation.secureAppBootstrapMemberObjectIds) + @($foundation.secureAppBootstrapIdentityReferences)
-        $foundation.resolvedSecureAppBootstrapMemberObjectIds = @(Resolve-IgaBootstrapUserReferences -References $bootstrapReferences)
+        $bootstrapReferences = @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapMemberObjectIds') + @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapIdentityReferences')
+        $foundation | Add-Member -NotePropertyName resolvedSecureAppBootstrapMemberObjectIds -NotePropertyValue @(Resolve-IgaBootstrapUserReferences -References $bootstrapReferences) -Force
 
-        if ($foundation.emergencyGroupEnabled) {
+        if ([bool](Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'emergencyGroupEnabled')) {
             $emergencyDisplayName = "$($foundation.namePrefix)-$($foundation.emergencyGroupNameSegment)"
             $emergencyGroup = Ensure-IgaGroup -DisplayName $emergencyDisplayName -MailNickname (ConvertTo-IgaSlug -Value $emergencyDisplayName -MaxLength 64) -Description 'Dedicated emergency/bootstrap access for restricted administrative tools.' -SolutionId 'secure-app-emergency-bootstrap' -ManagedValue 'shared' -ManagedObjectType 'group'
-            $emergencyMemberIds = @(Resolve-IgaBootstrapUserReferences -References $foundation.emergencyBootstrapIdentityReferences)
+            $emergencyMemberIds = @(Resolve-IgaBootstrapUserReferences -References (Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'emergencyBootstrapIdentityReferences'))
             Ensure-IgaGroupMembers -Group $emergencyGroup -MemberObjectIds $emergencyMemberIds
-            $foundation.emergencyGroup = $emergencyGroup
+            $foundation | Add-Member -NotePropertyName emergencyGroup -NotePropertyValue $emergencyGroup -Force
         }
 
         $catalog = Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName
