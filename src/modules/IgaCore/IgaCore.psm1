@@ -521,8 +521,12 @@ function Complete-IgaReportHealth {
     $startedAtValue = [datetimeoffset]::Parse([string]$Report.startedAt)
     $completedAtValue = [datetimeoffset]::Parse($completedAt)
     $membershipActions = @('add-bootstrap-group-member', 'add-access-package-assignment', 'remove-access-package-assignment')
+    $operations = @($Report.operations | ForEach-Object { $_ })
+    $warnings = @($Report.warnings | ForEach-Object { $_ })
+    $errors = @($Report.errors | ForEach-Object { $_ })
+    $pendingRetirements = @($Report.lifecycle.pendingApproval | ForEach-Object { $_ })
     $warningCodeCounts = [ordered]@{}
-    foreach ($warning in @($Report.warnings)) {
+    foreach ($warning in $warnings) {
         $code = [string]$warning.code
         if (-not $warningCodeCounts.Contains($code)) {
             $warningCodeCounts[$code] = 0
@@ -531,8 +535,8 @@ function Complete-IgaReportHealth {
     }
 
     $authorizationWarningCodes = @('bridge-source-unavailable', 'graph-retry')
-    $authorizationWarningCount = @($Report.warnings | Where-Object { $authorizationWarningCodes -contains [string]$_.code }).Count
-    $membershipChanges = @($Report.operations | Where-Object { $membershipActions -contains [string]$_.action })
+    $authorizationWarningCount = @($warnings | Where-Object { $authorizationWarningCodes -contains [string]$_.code }).Count
+    $membershipChanges = @($operations | Where-Object { $membershipActions -contains [string]$_.action })
     $largestMembershipChange = 0
     if ($membershipChanges.Count -gt 0) {
         $largestMembershipChange = [int](($membershipChanges | Group-Object -Property target | Sort-Object -Property Count -Descending | Select-Object -First 1).Count)
@@ -547,13 +551,13 @@ function Complete-IgaReportHealth {
         executionMode = [string]$Report.executionMode
         planOnly = [bool]$Report.planOnly
         durationMs = [long]$Report.durationMs
-        operationCount = @($Report.operations).Count
-        warningCount = @($Report.warnings).Count
-        errorCount = @($Report.errors).Count
+        operationCount = $operations.Count
+        warningCount = $warnings.Count
+        errorCount = $errors.Count
         warningCodeCounts = $warningCodeCounts
         authorizationWarningCount = $authorizationWarningCount
-        unresolvedBootstrapCount = @($Report.warnings | Where-Object { $_.code -eq 'bootstrap-identity-unresolved' }).Count
-        pendingRetirementCount = @($Report.lifecycle.pendingApproval).Count
+        unresolvedBootstrapCount = @($warnings | Where-Object { $_.code -eq 'bootstrap-identity-unresolved' }).Count
+        pendingRetirementCount = $pendingRetirements.Count
         membershipChangeCount = $membershipChanges.Count
         largestMembershipChange = $largestMembershipChange
         lockSkipped = $Report.status -eq 'skipped-concurrent-run'
@@ -685,6 +689,35 @@ function Test-IgaPlanOnly {
     [bool]$script:IgaContext.planOnly
 }
 
+function Get-IgaRetryAfterSeconds {
+        param(
+            [AllowNull()]
+            [object]$Headers
+        )
+
+        if ($null -eq $Headers) {
+            return $null
+        }
+
+        $retryAfter = $Headers['Retry-After']
+        if ($null -eq $retryAfter) {
+            return $null
+        }
+
+        $retryAfterValue = [string](@($retryAfter)[0])
+        $seconds = 0
+        if ([int]::TryParse($retryAfterValue, [ref]$seconds)) {
+            return [math]::Max(0, $seconds)
+        }
+
+        $retryAt = [datetime]::MinValue
+        if ([datetime]::TryParse($retryAfterValue, [ref]$retryAt)) {
+            return [math]::Max(0, [int][math]::Ceiling(($retryAt.ToUniversalTime() - (Get-Date).ToUniversalTime()).TotalSeconds))
+        }
+
+        $null
+}
+
 function Connect-IgaGraph {
     if ($script:GraphConnected) {
         return
@@ -750,14 +783,8 @@ function Invoke-IgaGraphRequest {
             }
 
             $responseHeadersProperty = $_.Exception.PSObject.Properties['ResponseHeaders']
-            if ($null -ne $responseHeadersProperty -and $null -ne $responseHeadersProperty.Value) {
-                $retryAfterHeader = $responseHeadersProperty.Value['Retry-After']
-                if ($null -ne $retryAfterHeader -and $retryAfterHeader.Count -gt 0) {
-                    $parsedRetryAfter = 0
-                    if ([int]::TryParse([string]$retryAfterHeader[0], [ref]$parsedRetryAfter)) {
-                        $retryAfterSeconds = $parsedRetryAfter
-                    }
-                }
+            if ($null -ne $responseHeadersProperty) {
+                $retryAfterSeconds = Get-IgaRetryAfterSeconds -Headers $responseHeadersProperty.Value
             }
 
             if (($statusCode -ne 429 -and $statusCode -ne 503) -or $attempt -eq $maxAttempts) {
@@ -1225,6 +1252,26 @@ function Get-IgaGroupByMailNickname {
     $groups | Select-Object -First 1
 }
 
+function Get-IgaManagedMetadata {
+    param(
+        [AllowNull()]
+        [AllowEmptyString()]
+        [string]$Description
+    )
+
+    $metadata = @{}
+    foreach ($line in ([string]$Description -split "`r?`n")) {
+        $separatorIndex = $line.IndexOf('=')
+        if ($separatorIndex -le 0) {
+            continue
+        }
+
+        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
+    }
+
+    $metadata
+}
+
 function New-IgaManagedDescription {
     param(
         [Parameter(Mandatory)]
@@ -1265,15 +1312,7 @@ function Test-IgaManagedGroupOwnership {
         return $false
     }
 
-    $metadata = @{}
-    foreach ($line in ([string]$Group.description -split "`r?`n")) {
-        $separatorIndex = $line.IndexOf('=')
-        if ($separatorIndex -le 0) {
-            continue
-        }
-
-        $metadata[$line.Substring(0, $separatorIndex)] = $line.Substring($separatorIndex + 1)
-    }
+    $metadata = Get-IgaManagedMetadata -Description $Group.description
 
     $metadata['ManagedBy'] -eq 'azd-entra-iga' -and $metadata['SolutionId'] -eq $SolutionId
 }
