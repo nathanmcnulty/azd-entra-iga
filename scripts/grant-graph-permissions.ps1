@@ -82,6 +82,10 @@ function Get-IgaRequiredGraphPermissions {
         }
     }
 
+    if (-not [string]::IsNullOrWhiteSpace($env:IGA_PIM_GROUP_CONFIG_JSON) -and $env:IGA_PIM_GROUP_CONFIG_JSON.Trim() -ne '[]') {
+        [void]$permissions.Add('PrivilegedAccess.ReadWrite.AzureADGroup')
+    }
+
     @($permissions | Sort-Object)
 }
 

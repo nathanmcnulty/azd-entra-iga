@@ -44,6 +44,24 @@
     "igaSecureAppBootstrapMemberObjectIds": {
       "value": "${IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS}"
     },
+    "igaSecureAppBootstrapIdentityReferences": {
+      "value": "${IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES}"
+    },
+    "igaEmergencyGroupEnabled": {
+      "value": "${IGA_EMERGENCY_GROUP_ENABLED=false}"
+    },
+    "igaEmergencyGroupNameSegment": {
+      "value": "${IGA_EMERGENCY_GROUP_NAME_SEGMENT=emergency-bootstrap}"
+    },
+    "igaEmergencyBootstrapIdentityReferences": {
+      "value": "${IGA_EMERGENCY_BOOTSTRAP_IDENTITY_REFERENCES}"
+    },
+    "igaAccessPackagePolicyConfigJson": {
+      "value": "${IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON=[]}"
+    },
+    "igaPimGroupConfigJson": {
+      "value": "${IGA_PIM_GROUP_CONFIG_JSON=[]}"
+    },
     "igaDoNotManageTag": {
       "value": "${IGA_DO_NOT_MANAGE_TAG}"
     },

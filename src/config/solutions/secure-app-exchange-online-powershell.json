@@ -1,0 +1,15 @@
+{
+  "id": "secure-app-exchange-online-powershell",
+  "kind": "secure-app-package",
+  "runtime": "logicapp",
+  "groupNameSegment": "allow-exchange-online-powershell",
+  "groupDescription": "Allows access to Exchange Online PowerShell and REST administration.",
+  "appId": "fb78d390-0c51-40cd-8e17-fdbfab77341b",
+  "allowServicePrincipalCreation": false,
+  "accessPackage": {
+    "displayName": "Allow Exchange Online PowerShell",
+    "description": "Allows approved administrators to use Exchange Online PowerShell and REST administration"
+  },
+  "recommendedPolicyTemplateIds": ["short-lived-admin-approval", "administrator-assigned"],
+  "recommendedWorkflowScenarioIds": ["maintenance-webhook"]
+}

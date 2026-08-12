@@ -1,57 +1,79 @@
 {
   "templates": [
     {
-      "id": "user-self-service-manager-approval",
-      "displayName": "User self-service with manager approval",
-      "description": "Starter template for user-requested access packages that should require the requestor's manager to approve access.",
-      "supportedSolutionKinds": [
-        "secure-app-package"
-      ],
+      "id": "short-lived-admin-approval",
+      "displayName": "Short-lived administrator approval",
+      "description": "Short-lived self-service access requiring approval by explicitly configured administrators.",
+      "supportedSolutionKinds": ["secure-app-package"],
       "settings": {
-        "requestorScope": "allMemberUsers",
+        "requestorScope": "explicitSubjects",
         "requestJustificationRequired": true,
-        "durationInDays": 30,
-        "canExtend": true,
+        "durationInDays": 1,
+        "canExtend": false,
         "approval": {
-          "mode": "manager",
-          "stageTimeoutDays": 7,
-          "approverJustificationRequired": true,
-          "fallbackApproverObjectIds": []
+          "mode": "explicitApprovers",
+          "stageTimeoutDays": 1,
+          "approverJustificationRequired": true
         },
-        "notifications": {
-          "assignmentNotificationsDisabled": false
-        },
-        "accessReview": {
-          "enabled": false
-        }
+        "notifications": { "assignmentNotificationsDisabled": false },
+        "accessReview": { "enabled": false }
       }
     },
     {
-      "id": "admin-direct-assignment",
-      "displayName": "Admin direct assignment",
-      "description": "Starter template for packages that should stay automation-driven or administrator-managed without end-user requests.",
-      "supportedSolutionKinds": [
-        "secure-app-package",
-        "attribute-group",
-        "bridge-attribute-group"
-      ],
+      "id": "manager-security-approval",
+      "displayName": "Manager plus security approval",
+      "description": "Self-service access requiring the requestor's manager and explicitly configured security approvers.",
+      "supportedSolutionKinds": ["secure-app-package"],
+      "settings": {
+        "requestorScope": "explicitSubjects",
+        "requestJustificationRequired": true,
+        "durationInDays": 7,
+        "canExtend": false,
+        "approval": {
+          "mode": "managerThenExplicitApprovers",
+          "stageTimeoutDays": 3,
+          "approverJustificationRequired": true
+        },
+        "notifications": { "assignmentNotificationsDisabled": false },
+        "accessReview": { "enabled": false }
+      }
+    },
+    {
+      "id": "administrator-assigned",
+      "displayName": "Administrator assigned",
+      "description": "Administrator-assigned access with no self-service requests.",
+      "supportedSolutionKinds": ["secure-app-package", "attribute-group", "bridge-attribute-group"],
       "settings": {
         "requestorScope": "none",
         "requestJustificationRequired": false,
-        "durationInDays": 365,
-        "canExtend": true,
+        "durationInDays": 30,
+        "canExtend": false,
         "approval": {
           "mode": "none",
           "stageTimeoutDays": 0,
-          "approverJustificationRequired": false,
-          "fallbackApproverObjectIds": []
+          "approverJustificationRequired": false
         },
-        "notifications": {
-          "assignmentNotificationsDisabled": true
+        "notifications": { "assignmentNotificationsDisabled": true },
+        "accessReview": { "enabled": false }
+      }
+    },
+    {
+      "id": "emergency-short-duration",
+      "displayName": "Emergency short-duration access",
+      "description": "Emergency self-service access with explicit emergency approvers and a short expiration.",
+      "supportedSolutionKinds": ["secure-app-package"],
+      "settings": {
+        "requestorScope": "explicitSubjects",
+        "requestJustificationRequired": true,
+        "durationInDays": 1,
+        "canExtend": false,
+        "approval": {
+          "mode": "explicitApprovers",
+          "stageTimeoutDays": 1,
+          "approverJustificationRequired": true
         },
-        "accessReview": {
-          "enabled": false
-        }
+        "notifications": { "assignmentNotificationsDisabled": false },
+        "accessReview": { "enabled": false }
       }
     }
   ]

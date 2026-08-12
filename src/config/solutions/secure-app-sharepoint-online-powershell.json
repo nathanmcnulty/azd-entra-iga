@@ -1,0 +1,15 @@
+{
+  "id": "secure-app-sharepoint-online-powershell",
+  "kind": "secure-app-package",
+  "runtime": "logicapp",
+  "groupNameSegment": "allow-sharepoint-online-powershell",
+  "groupDescription": "Allows access to SharePoint Online PowerShell administration.",
+  "appId": "9bc3ab49-b65d-410a-85ad-de819febfddc",
+  "allowServicePrincipalCreation": false,
+  "accessPackage": {
+    "displayName": "Allow SharePoint Online PowerShell",
+    "description": "Allows approved administrators to use SharePoint Online PowerShell"
+  },
+  "recommendedPolicyTemplateIds": ["short-lived-admin-approval", "administrator-assigned"],
+  "recommendedWorkflowScenarioIds": ["maintenance-webhook"]
+}

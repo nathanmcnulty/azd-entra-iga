@@ -1,0 +1,15 @@
+{
+  "id": "secure-app-microsoft-teams-powershell",
+  "kind": "secure-app-package",
+  "runtime": "logicapp",
+  "groupNameSegment": "allow-teams-powershell",
+  "groupDescription": "Allows access to Microsoft Teams PowerShell.",
+  "appId": "12128f48-ec9e-42f0-b203-ea49fb6af367",
+  "allowServicePrincipalCreation": false,
+  "accessPackage": {
+    "displayName": "Allow Microsoft Teams PowerShell",
+    "description": "Allows approved administrators to use Microsoft Teams PowerShell"
+  },
+  "recommendedPolicyTemplateIds": ["short-lived-admin-approval", "administrator-assigned"],
+  "recommendedWorkflowScenarioIds": ["maintenance-webhook"]
+}
