@@ -3,6 +3,8 @@ param tags object = {}
 param functionAppName string
 param igaNamePrefix string
 param workflowScenarioIds string = 'maintenance-webhook,daily-discovery-reconcile'
+param callerIdentityResourceId string
+param functionAudience string
 
 var workflowScenarios = loadJsonContent('../../src/config/workflow-scenarios.json').scenarios
 var maintenanceScenario = workflowScenarios[0]
@@ -15,24 +17,18 @@ var functionBaseUrl = 'https://${functionAppName}.azurewebsites.net'
 var maintenanceWorkflowName = take('${igaNamePrefix}-maintenance-webhook', 80)
 var discoveryWorkflowName = take('${igaNamePrefix}-daily-discovery', 80)
 
-resource functionApp 'Microsoft.Web/sites@2024-04-01' existing = {
-  name: functionAppName
-}
-
-resource functionHost 'Microsoft.Web/sites/host@2024-04-01' existing = {
-  parent: functionApp
-  name: 'default'
-}
-
-var functionHostKeys = listKeys(functionHost.id, '2024-04-01')
-var defaultFunctionKey = functionHostKeys.functionKeys.default
-
 resource maintenanceWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deployMaintenanceWebhook) {
   name: maintenanceWorkflowName
   location: location
   tags: union(tags, {
     'iga-workflow-scenario': maintenanceScenario.id
   })
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${callerIdentityResourceId}': {}
+    }
+  }
   properties: {
     state: 'Enabled'
     definition: maintenanceScenario.definition
@@ -40,8 +36,11 @@ resource maintenanceWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deploy
       functionUrl: {
         value: functionBaseUrl
       }
-      functionKey: {
-        value: defaultFunctionKey
+      functionAudience: {
+        value: functionAudience
+      }
+      functionCallerIdentityResourceId: {
+        value: callerIdentityResourceId
       }
       solutionIds: {
         value: []
@@ -56,6 +55,12 @@ resource discoveryWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deployDa
   tags: union(tags, {
     'iga-workflow-scenario': discoveryScenario.id
   })
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${callerIdentityResourceId}': {}
+    }
+  }
   properties: {
     state: 'Enabled'
     definition: discoveryScenario.definition
@@ -63,8 +68,11 @@ resource discoveryWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deployDa
       functionUrl: {
         value: functionBaseUrl
       }
-      functionKey: {
-        value: defaultFunctionKey
+      functionAudience: {
+        value: functionAudience
+      }
+      functionCallerIdentityResourceId: {
+        value: callerIdentityResourceId
       }
       solutionIds: {
         value: []

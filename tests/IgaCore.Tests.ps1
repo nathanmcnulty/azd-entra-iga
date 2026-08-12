@@ -26,7 +26,7 @@ function Assert-IgaThrows {
 }
 
 $module = Import-IgaTestModule
-foreach ($functionName in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Save-IgaRunReport')) {
+foreach ($functionName in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Save-IgaRunReport', 'Complete-IgaReportHealth', 'Write-IgaHealthTelemetry', 'Save-IgaLockObservation')) {
     $functionExists = Invoke-IgaModule $module { param($Name) $null -ne (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue) } @($functionName)
     Assert-IgaTrue "$functionName module scope" $functionExists
     Assert-IgaTrue "$functionName remains private" ($null -eq (Get-Command $functionName -ErrorAction SilentlyContinue))
@@ -225,6 +225,65 @@ $devicePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -
 Assert-IgaTrue 'Permission metadata includes selected device permission' ($devicePermissions -contains 'Device.Read.All')
 $basePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -ProfileIds '' -SolutionIds 'secure-app-azure-cli' -ProfileSelectionWasProvided $true)
 Assert-IgaTrue 'Permission metadata excludes unselected device permission' ($basePermissions -notcontains 'Device.Read.All')
+
+$healthReport = [ordered]@{
+    startedAt = [datetimeoffset]::UtcNow.AddSeconds(-1).ToString('o')
+    completedAt = $null
+    durationMs = 0
+    status = 'partial-failure'
+    executionMode = 'reconcile'
+    planOnly = $false
+    operations = @(
+        [pscustomobject]@{ action = 'add-bootstrap-group-member'; target = 'group-a'; details = 'redacted-by-summary' }
+        [pscustomobject]@{ action = 'add-access-package-assignment'; target = 'package-a'; details = 'redacted-by-summary' }
+    )
+    warnings = @(
+        [pscustomobject]@{ code = 'bridge-source-unavailable'; target = 'bridge-a'; message = 'capability unavailable' }
+        [pscustomobject]@{ code = 'bootstrap-identity-unresolved'; target = 'group-a'; message = 'bootstrap unavailable' }
+    )
+    errors = @([pscustomobject]@{ code = 'solution-reconciliation-failed'; target = 'secure-app-a'; message = 'failed' })
+    lifecycle = [ordered]@{ pendingApproval = @([pscustomobject]@{ solutionId = 'dynamic-a' }) }
+    health = $null
+}
+$module = Import-IgaTestModule
+Invoke-IgaModule $module { param($Report) Complete-IgaReportHealth -Report $Report } @($healthReport)
+Assert-IgaEqual 'Health schema version' $healthReport.health.schemaVersion 1
+Assert-IgaEqual 'Health pending retirement count' $healthReport.health.pendingRetirementCount 1
+Assert-IgaEqual 'Health membership count' $healthReport.health.membershipChangeCount 2
+Assert-IgaEqual 'Health authorization warning count' $healthReport.health.authorizationWarningCount 1
+Assert-IgaEqual 'Health unresolved bootstrap count' $healthReport.health.unresolvedBootstrapCount 1
+Assert-IgaTrue 'Health omits raw operation details' (-not (($healthReport.health | ConvertTo-Json -Depth 20) -match 'redacted-by-summary'))
+
+$workflowJson = Get-Content -Raw -Path (Join-Path $repoRoot 'src\config\workflow-scenarios.json')
+$postdeploy = Get-Content -Raw -Path (Join-Path $repoRoot 'scripts\postdeploy.ps1')
+$authBicep = Get-Content -Raw -Path (Join-Path $repoRoot 'infra\app\api.bicep')
+$monitoringBicep = Get-Content -Raw -Path (Join-Path $repoRoot 'infra\app\monitoring.bicep')
+Assert-IgaTrue 'Workflow uses managed identity' ($workflowJson -match 'ManagedServiceIdentity')
+Assert-IgaTrue 'Workflow has no function key' ($workflowJson -notmatch 'x-functions-key|functionKey')
+Assert-IgaTrue 'Postdeploy uses bearer token' ($postdeploy -match 'az account get-access-token')
+Assert-IgaTrue 'Postdeploy has no key retrieval' ($postdeploy -notmatch 'functionapp keys list|x-functions-key')
+Assert-IgaTrue 'Postdeploy guards excluded local callers' ($postdeploy -match 'IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER')
+Assert-IgaTrue 'Easy Auth requires authentication' ($authBicep -match 'requireAuthentication: true')
+Assert-IgaTrue 'Monitoring covers health trace' ($monitoringBicep -match 'IgaReconciliationHealth')
+Assert-IgaTrue 'Monitoring uses largest per-target membership change' ($monitoringBicep -match 'Health\.largestMembershipChange')
+
+$savedProfileIds = $env:IGA_PROFILE_IDS
+$savedSolutionIds = $env:IGA_SOLUTION_IDS
+$savedPrefix = $env:IGA_NAME_PREFIX
+try {
+    $env:IGA_PROFILE_IDS = ''
+    $env:IGA_SOLUTION_IDS = 'secure-app-azure-cli'
+    $env:IGA_NAME_PREFIX = 'iga-test'
+    $module = Import-IgaTestModule
+    $foundation = Invoke-IgaModule $module { Get-IgaFoundationConfig }
+    Assert-IgaEqual 'Explicit empty profile count' @($foundation.profileIds).Count 0
+    Assert-IgaEqual 'Direct solution count' @($foundation.directSolutions).Count 1
+}
+finally {
+    $env:IGA_PROFILE_IDS = $savedProfileIds
+    $env:IGA_SOLUTION_IDS = $savedSolutionIds
+    $env:IGA_NAME_PREFIX = $savedPrefix
+}
 
 if ($script:failures.Count -gt 0) {
     $script:failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }

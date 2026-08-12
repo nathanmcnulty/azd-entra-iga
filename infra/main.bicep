@@ -73,6 +73,56 @@ param igaAutoGrantGraphPermissions string = 'false'
 @description('Whether the post-deploy hook should invoke the HTTP reconcile endpoint after application deployment.')
 param igaRunPostdeployReconcile string = 'true'
 
+@description('Token audience accepted by Function App authentication and requested by managed callers.')
+param igaFunctionAuthAudience string = environment().resourceManager
+
+@description('Client ID of the application that owns the accepted audience. The default is Azure Resource Manager.')
+param igaFunctionAuthRegistrationClientId string = '797f4846-ba00-4fd7-ba43-dac1f8f63013'
+
+@description('Whether the current azd deploying principal and Azure CLI public client are allowed to invoke postdeploy reconciliation.')
+param igaAllowLocalPostdeployCaller bool = true
+
+@description('Additional comma-separated client application IDs permitted to invoke the Function.')
+param igaFunctionAuthAdditionalClientIds string = ''
+
+@description('Additional comma-separated principal object IDs permitted to invoke the Function.')
+param igaFunctionAuthAdditionalPrincipalIds string = ''
+
+@description('Whether operational reconciliation alert rules are deployed.')
+param igaMonitoringAlertsEnabled bool = true
+
+@description('Comma-separated Azure Monitor action group resource IDs. Empty deploys alerts without notifications.')
+param igaMonitoringActionGroupIds string = ''
+
+@description('ISO 8601 evaluation frequency for reconciliation alert rules.')
+param igaMonitoringEvaluationFrequency string = 'PT5M'
+
+@description('ISO 8601 lookback window for reconciliation alert rules.')
+param igaMonitoringWindowSize string = 'PT15M'
+
+@description('Azure Monitor severity used by reconciliation alert rules, from 0 (critical) to 4 (verbose).')
+@minValue(0)
+@maxValue(4)
+param igaMonitoringSeverity int = 2
+
+@description('Minimum failed or partial reconciliations in the alert window.')
+param igaFailedRunAlertThreshold int = 1
+
+@description('Minimum concurrent-run skips in the alert window, indicating a possibly stale lease.')
+param igaStaleLeaseAlertThreshold int = 3
+
+@description('Minimum authorization or capability warnings in the alert window.')
+param igaAuthorizationWarningAlertThreshold int = 3
+
+@description('Minimum unresolved bootstrap identities in a reconciliation summary.')
+param igaUnresolvedBootstrapAlertThreshold int = 1
+
+@description('Minimum objects pending retirement beyond the configured grace period.')
+param igaPendingRetirementAlertThreshold int = 1
+
+@description('Membership mutations in a run that are considered unexpectedly large.')
+param igaLargeMembershipChangeAlertThreshold int = 25
+
 @description('Whether to protect the resource group with a CanNotDelete lock. Disable before azd down.')
 param igaEnableDeleteLock bool = true
 
@@ -95,11 +145,19 @@ var resourceToken = toLower(uniqueString(subscription().id, environmentName, loc
 var resolvedResourceGroupName = !empty(resourceGroupName) ? resourceGroupName : 'rg-${igaNamePrefix}-${resourceToken}'
 var resolvedFunctionAppName = !empty(functionAppName) ? functionAppName : 'func-${resourceToken}'
 var resolvedManagedIdentityName = !empty(managedIdentityName) ? managedIdentityName : 'id-${resourceToken}'
+var resolvedLogicAppIdentityName = 'id-${take(resourceToken, 54)}-logic'
 var resolvedStorageAccountName = !empty(storageAccountName) ? storageAccountName : take(replace('st${resourceToken}', '-', ''), 24)
 var resolvedApplicationInsightsName = !empty(applicationInsightsName) ? applicationInsightsName : 'appi-${resourceToken}'
 var resolvedLogAnalyticsName = !empty(logAnalyticsName) ? logAnalyticsName : 'log-${resourceToken}'
 var resolvedCatalogDisplayName = !empty(igaCatalogDisplayName) ? igaCatalogDisplayName : '${igaNamePrefix}-catalog'
 var deploymentStorageContainerName = 'app-package-${take(resolvedFunctionAppName, 32)}-${take(toLower(uniqueString(resolvedFunctionAppName, resourceToken)), 7)}'
+var azureCliClientId = '04b07795-8ddb-461a-bbee-02f9e1bf7b46'
+var additionalAuthClientIdCandidates = [for item in split(igaFunctionAuthAdditionalClientIds, ','): trim(item)]
+var additionalAuthPrincipalIdCandidates = [for item in split(igaFunctionAuthAdditionalPrincipalIds, ','): trim(item)]
+var actionGroupIdCandidates = [for item in split(igaMonitoringActionGroupIds, ','): trim(item)]
+var additionalAuthClientIds = filter(additionalAuthClientIdCandidates, item => !empty(item))
+var additionalAuthPrincipalIds = filter(additionalAuthPrincipalIdCandidates, item => !empty(item))
+var actionGroupIds = filter(actionGroupIdCandidates, item => !empty(item))
 
 resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   name: resolvedResourceGroupName
@@ -112,6 +170,16 @@ module managedIdentity 'br/public:avm/res/managed-identity/user-assigned-identit
   scope: rg
   params: {
     name: resolvedManagedIdentityName
+    location: location
+    tags: tags
+  }
+}
+
+module logicAppIdentity 'br/public:avm/res/managed-identity/user-assigned-identity:0.4.1' = {
+  name: 'logicAppIdentity'
+  scope: rg
+  params: {
+    name: resolvedLogicAppIdentityName
     location: location
     tags: tags
   }
@@ -209,6 +277,15 @@ module api './app/api.bicep' = {
     deploymentStorageContainerName: deploymentStorageContainerName
     identityId: managedIdentity.outputs.resourceId
     identityClientId: managedIdentity.outputs.clientId
+    tenantId: tenant().tenantId
+    authAudience: igaFunctionAuthAudience
+    authRegistrationClientId: igaFunctionAuthRegistrationClientId
+    allowedClientApplicationIds: union([
+      logicAppIdentity.outputs.clientId
+    ], igaAllowLocalPostdeployCaller ? [azureCliClientId] : [], additionalAuthClientIds)
+    allowedPrincipalIds: union([
+      logicAppIdentity.outputs.principalId
+    ], igaAllowLocalPostdeployCaller ? [principalId] : [], additionalAuthPrincipalIds)
     appSettings: {
       IGA_NAME_PREFIX: igaNamePrefix
       IGA_CATALOG_DISPLAY_NAME: resolvedCatalogDisplayName
@@ -217,6 +294,7 @@ module api './app/api.bicep' = {
       IGA_RECONCILE_SCHEDULE: igaReconcileSchedule
       IGA_AUTO_GRANT_GRAPH_PERMISSIONS: igaAutoGrantGraphPermissions
       IGA_RUN_POSTDEPLOY_RECONCILE: igaRunPostdeployReconcile
+      IGA_FUNCTION_AUTH_AUDIENCE: igaFunctionAuthAudience
       IGA_MANAGED_IDENTITY_PRINCIPAL_ID: managedIdentity.outputs.principalId
       IGA_MANAGED_IDENTITY_CLIENT_ID: managedIdentity.outputs.clientId
       IGA_DISCOVERY_SCHEDULE: igaDiscoverySchedule
@@ -242,6 +320,28 @@ module logicApps './app/logicapps.bicep' = {
     functionAppName: api.outputs.SERVICE_API_NAME
     igaNamePrefix: igaNamePrefix
     workflowScenarioIds: igaLogicAppScenarioIds
+    callerIdentityResourceId: logicAppIdentity.outputs.resourceId
+    functionAudience: igaFunctionAuthAudience
+  }
+}
+
+module monitoring './app/monitoring.bicep' = if (igaMonitoringAlertsEnabled) {
+  name: 'monitoring'
+  scope: rg
+  params: {
+    location: location
+    tags: tags
+    logAnalyticsWorkspaceId: logAnalytics.outputs.resourceId
+    actionGroupIds: actionGroupIds
+    evaluationFrequency: igaMonitoringEvaluationFrequency
+    windowSize: igaMonitoringWindowSize
+    severity: igaMonitoringSeverity
+    failedRunThreshold: igaFailedRunAlertThreshold
+    staleLeaseThreshold: igaStaleLeaseAlertThreshold
+    authorizationWarningThreshold: igaAuthorizationWarningAlertThreshold
+    unresolvedBootstrapThreshold: igaUnresolvedBootstrapAlertThreshold
+    pendingRetirementThreshold: igaPendingRetirementAlertThreshold
+    largeMembershipChangeThreshold: igaLargeMembershipChangeAlertThreshold
   }
 }
 
@@ -264,6 +364,9 @@ module deleteLock './app/delete-lock.bicep' = if (igaEnableDeleteLock) {
 output AZURE_LOCATION string = location
 output AZURE_RESOURCE_GROUP_NAME string = rg.name
 output AZURE_FUNCTION_NAME string = api.outputs.SERVICE_API_NAME
+output IGA_FUNCTION_AUTH_AUDIENCE string = igaFunctionAuthAudience
+output IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER bool = igaAllowLocalPostdeployCaller
+output IGA_LOGICAPP_CALLER_IDENTITY_PRINCIPAL_ID string = logicAppIdentity.outputs.principalId
 output AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID string = managedIdentity.outputs.principalId
 output AZURE_FUNCTION_STORAGE_ACCOUNT_NAME string = storage.outputs.name
 output AZURE_FUNCTION_DEPLOYMENT_CONTAINER_NAME string = deploymentStorageContainerName

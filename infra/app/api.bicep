@@ -8,6 +8,11 @@ param storageAccountName string
 param deploymentStorageContainerName string
 param identityId string
 param identityClientId string
+param tenantId string
+param authAudience string = environment().resourceManager
+param authRegistrationClientId string
+param allowedClientApplicationIds array
+param allowedPrincipalIds array
 
 var applicationInsightsIdentity = 'ClientId=${identityClientId};Authorization=AAD'
 var baseAppSettings = {
@@ -65,8 +70,65 @@ module site 'br/public:avm/res/web/site:0.15.1' = {
     }
     siteConfig: {
       alwaysOn: false
+      minTlsVersion: '1.2'
     }
     appSettingsKeyValuePairs: union(baseAppSettings, appSettings)
+  }
+}
+
+resource functionApp 'Microsoft.Web/sites@2024-04-01' existing = {
+  name: name
+}
+
+resource authSettings 'Microsoft.Web/sites/config@2022-09-01' = {
+  parent: functionApp
+  name: 'authsettingsV2'
+  properties: {
+    platform: {
+      enabled: true
+      runtimeVersion: '~1'
+    }
+    globalValidation: {
+      requireAuthentication: true
+      unauthenticatedClientAction: 'Return401'
+    }
+    identityProviders: {
+      azureActiveDirectory: {
+        enabled: true
+        registration: {
+          clientId: authRegistrationClientId
+          openIdIssuer: 'https://sts.windows.net/${tenantId}/'
+        }
+        validation: {
+          allowedAudiences: [
+            authAudience
+          ]
+          defaultAuthorizationPolicy: {
+            allowedApplications: allowedClientApplicationIds
+            allowedPrincipals: {
+              identities: allowedPrincipalIds
+            }
+          }
+          jwtClaimChecks: {
+            allowedClientApplications: allowedClientApplicationIds
+          }
+        }
+      }
+    }
+    httpSettings: {
+      requireHttps: true
+      routes: {
+        apiPrefix: '/.auth'
+      }
+      forwardProxy: {
+        convention: 'NoProxy'
+      }
+    }
+    login: {
+      tokenStore: {
+        enabled: false
+      }
+    }
   }
 }
 

@@ -15,8 +15,11 @@
           "functionUrl": {
             "type": "String"
           },
-          "functionKey": {
-            "type": "SecureString"
+          "functionAudience": {
+            "type": "String"
+          },
+          "functionCallerIdentityResourceId": {
+            "type": "String"
           },
           "solutionIds": {
             "type": "Array",
@@ -36,13 +39,17 @@
               "method": "POST",
               "uri": "@{concat(parameters('functionUrl'), '/api/reconcile')}",
               "headers": {
-                "Content-Type": "application/json",
-                "x-functions-key": "@parameters('functionKey')"
+                "Content-Type": "application/json"
+              },
+              "authentication": {
+                "type": "ManagedServiceIdentity",
+                "audience": "@parameters('functionAudience')",
+                "identity": "@parameters('functionCallerIdentityResourceId')"
               },
               "body": {
                 "executionMode": "maintenance",
-                "solutionIds": "@parameters('solutionIds')",
-                "event": "@triggerBody()"
+                "reason": "membership-change-webhook",
+                "solutionIds": "@parameters('solutionIds')"
               }
             },
             "runAfter": {},
@@ -57,7 +64,8 @@
       },
       "parameterHints": {
         "functionUrl": "Function app root URL, for example https://func-example.azurewebsites.net",
-        "functionKey": "Function key for the reconcileHttp trigger",
+        "functionAudience": "Microsoft Entra audience configured on the Function App",
+        "functionCallerIdentityResourceId": "Resource ID of the user-assigned managed identity used by the workflow",
         "solutionIds": [
           "secure-app-azure-cli"
         ]
@@ -78,8 +86,11 @@
           "functionUrl": {
             "type": "String"
           },
-          "functionKey": {
-            "type": "SecureString"
+          "functionAudience": {
+            "type": "String"
+          },
+          "functionCallerIdentityResourceId": {
+            "type": "String"
           },
           "solutionIds": {
             "type": "Array",
@@ -102,8 +113,12 @@
               "method": "POST",
               "uri": "@{concat(parameters('functionUrl'), '/api/reconcile')}",
               "headers": {
-                "Content-Type": "application/json",
-                "x-functions-key": "@parameters('functionKey')"
+                "Content-Type": "application/json"
+              },
+              "authentication": {
+                "type": "ManagedServiceIdentity",
+                "audience": "@parameters('functionAudience')",
+                "identity": "@parameters('functionCallerIdentityResourceId')"
               },
               "body": {
                 "executionMode": "discovery",
@@ -122,7 +137,8 @@
       },
       "parameterHints": {
         "functionUrl": "Function app root URL, for example https://func-example.azurewebsites.net",
-        "functionKey": "Function key for the reconcileHttp trigger",
+        "functionAudience": "Microsoft Entra audience configured on the Function App",
+        "functionCallerIdentityResourceId": "Resource ID of the user-assigned managed identity used by the workflow",
         "solutionIds": [
           "dynamic-country",
           "bridge-device-compliance-state"
