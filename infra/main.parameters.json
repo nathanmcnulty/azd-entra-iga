@@ -53,6 +53,54 @@
     "igaRunPostdeployReconcile": {
       "value": "${IGA_RUN_POSTDEPLOY_RECONCILE}"
     },
+    "igaFunctionAuthAudience": {
+      "value": "${IGA_FUNCTION_AUTH_AUDIENCE=https://management.azure.com/}"
+    },
+    "igaFunctionAuthRegistrationClientId": {
+      "value": "${IGA_FUNCTION_AUTH_REGISTRATION_CLIENT_ID=797f4846-ba00-4fd7-ba43-dac1f8f63013}"
+    },
+    "igaAllowLocalPostdeployCaller": {
+      "value": "${IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER=true}"
+    },
+    "igaFunctionAuthAdditionalClientIds": {
+      "value": "${IGA_FUNCTION_AUTH_ADDITIONAL_CLIENT_IDS}"
+    },
+    "igaFunctionAuthAdditionalPrincipalIds": {
+      "value": "${IGA_FUNCTION_AUTH_ADDITIONAL_PRINCIPAL_IDS}"
+    },
+    "igaMonitoringAlertsEnabled": {
+      "value": "${IGA_MONITORING_ALERTS_ENABLED=true}"
+    },
+    "igaMonitoringActionGroupIds": {
+      "value": "${IGA_MONITORING_ACTION_GROUP_IDS}"
+    },
+    "igaMonitoringEvaluationFrequency": {
+      "value": "${IGA_MONITORING_EVALUATION_FREQUENCY=PT5M}"
+    },
+    "igaMonitoringWindowSize": {
+      "value": "${IGA_MONITORING_WINDOW_SIZE=PT15M}"
+    },
+    "igaMonitoringSeverity": {
+      "value": "${IGA_MONITORING_SEVERITY=2}"
+    },
+    "igaFailedRunAlertThreshold": {
+      "value": "${IGA_FAILED_RUN_ALERT_THRESHOLD=1}"
+    },
+    "igaStaleLeaseAlertThreshold": {
+      "value": "${IGA_STALE_LEASE_ALERT_THRESHOLD=3}"
+    },
+    "igaAuthorizationWarningAlertThreshold": {
+      "value": "${IGA_AUTHORIZATION_WARNING_ALERT_THRESHOLD=3}"
+    },
+    "igaUnresolvedBootstrapAlertThreshold": {
+      "value": "${IGA_UNRESOLVED_BOOTSTRAP_ALERT_THRESHOLD=1}"
+    },
+    "igaPendingRetirementAlertThreshold": {
+      "value": "${IGA_PENDING_RETIREMENT_ALERT_THRESHOLD=1}"
+    },
+    "igaLargeMembershipChangeAlertThreshold": {
+      "value": "${IGA_LARGE_MEMBERSHIP_CHANGE_ALERT_THRESHOLD=25}"
+    },
     "igaEnableDeleteLock": {
       "value": "${IGA_ENABLE_DELETE_LOCK=true}"
     },

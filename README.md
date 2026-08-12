@@ -43,6 +43,22 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation | `[iga:do-not-manage]` |
 | `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
 | `IGA_RUN_POSTDEPLOY_RECONCILE` | When `true`, the post-deploy hook invokes the HTTP reconcile function after code deployment | `true` |
+| `IGA_FUNCTION_AUTH_AUDIENCE` | Entra token audience used by Logic Apps and Azure CLI postdeploy | Azure Resource Manager |
+| `IGA_FUNCTION_AUTH_REGISTRATION_CLIENT_ID` | Client ID owning the accepted audience; keep aligned with the audience | Azure Resource Manager |
+| `IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER` | Allow the current azd principal, through the Azure CLI public client, to invoke reconciliation | `true` |
+| `IGA_FUNCTION_AUTH_ADDITIONAL_CLIENT_IDS` | Additional comma-separated caller application/client IDs | empty |
+| `IGA_FUNCTION_AUTH_ADDITIONAL_PRINCIPAL_IDS` | Additional comma-separated caller principal object IDs | empty |
+| `IGA_MONITORING_ALERTS_ENABLED` | Deploy reconciliation scheduled-query alerts | `true` |
+| `IGA_MONITORING_ACTION_GROUP_IDS` | Optional comma-separated Azure Monitor action group resource IDs | empty |
+| `IGA_MONITORING_EVALUATION_FREQUENCY` | Alert evaluation frequency | `PT5M` |
+| `IGA_MONITORING_WINDOW_SIZE` | Alert query lookback window | `PT15M` |
+| `IGA_MONITORING_SEVERITY` | Common Azure Monitor alert severity | `2` |
+| `IGA_FAILED_RUN_ALERT_THRESHOLD` | Failed or partial runs required to alert | `1` |
+| `IGA_STALE_LEASE_ALERT_THRESHOLD` | Concurrent skips required to flag a possibly stale lease | `3` |
+| `IGA_AUTHORIZATION_WARNING_ALERT_THRESHOLD` | Authorization/capability warnings required to alert | `3` |
+| `IGA_UNRESOLVED_BOOTSTRAP_ALERT_THRESHOLD` | Unresolved bootstrap identities required to alert | `1` |
+| `IGA_PENDING_RETIREMENT_ALERT_THRESHOLD` | Retirement candidates beyond grace required to alert | `1` |
+| `IGA_LARGE_MEMBERSHIP_CHANGE_ALERT_THRESHOLD` | Membership mutations in one run considered unexpectedly large | `25` |
 | `IGA_ENABLE_DELETE_LOCK` | Protect the resource group with a `CanNotDelete` lock | `true` |
 | `IGA_LOGICAPP_SCENARIO_IDS` | Comma-separated Logic App scenarios to deploy | `maintenance-webhook,daily-discovery-reconcile` |
 
@@ -71,7 +87,10 @@ The Bicep foundation provisions:
 - Application Insights + Log Analytics
 - Flex Consumption plan
 - user-assigned managed identity
+- dedicated user-assigned managed identity for Azure-hosted workflow callers
 - PowerShell Function App
+- App Service Authentication authorization policy for the reconcile endpoint
+- optional Azure Monitor scheduled-query alerts
 
 It also creates the `iga-state` and `iga-reports` blob containers used by the reconciler for persisted solution state and historical run reporting.
 
@@ -83,10 +102,12 @@ The reconciler now supports three execution modes:
 - `discovery` - discover and create/update self-building group definitions without bridge writebacks
 - `maintenance` - skip native attribute discovery and only run maintenance paths such as access-package sync or bridge writeback
 
-Each non-plan run writes:
+Each run writes or emits:
 
 - `iga-reports/latest.json` plus a timestamped copy under `iga-reports/runs/`
 - per-solution state under `iga-state/solutions/<solutionId>.json`
+- a secret-free `health` summary and `IgaReconciliationHealth` Application Insights trace
+- concurrent lock observations under `iga-reports/lock-observations/` without replacing the active run's `latest.json`
 
 The state records discovered values, stale values, bridge assignments, and the last successful execution mode. That gives reruns enough context to flag stale values for manual retirement after `IGA_RETIREMENT_GRACE_DAYS` instead of deleting them immediately.
 
@@ -243,6 +264,10 @@ The same workflow scenario catalog now also drives real Logic App deployments in
 
 Those workflows pass an empty `solutionIds` array by default, which means the Function reconciler uses the currently enabled solution/profile configuration. Clear `IGA_LOGICAPP_SCENARIO_IDS` if you do not want the Logic Apps deployed.
 
+Both workflows use the same dedicated user-assigned managed identity and request an Entra bearer token for `IGA_FUNCTION_AUTH_AUDIENCE`. The Function App requires HTTPS and App Service Authentication validates the audience, caller application, and caller principal object ID. No Function host key is retrieved, injected, or retained as a fallback.
+
+The ARM-native default uses the Azure Resource Manager audience because managed identities and Azure CLI can obtain that token without creating tenant application objects during `azd up`. Authorization remains limited to the deployed workflow identity plus the current azd principal when `IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER=true`. This is a migration boundary, not the final least-privilege audience: tenants with an application-registration lifecycle should provision a dedicated API application exposing a `Reconcile.Invoke` app role, assign that role to the workflow identity and approved automation principals, then set `IGA_FUNCTION_AUTH_AUDIENCE`, `IGA_FUNCTION_AUTH_REGISTRATION_CLIENT_ID`, and the allowed client/principal lists to those dedicated values.
+
 ## Safe updates with `azd up`
 
 This starter is designed so `azd up` can be the normal update path:
@@ -258,6 +283,8 @@ That gives you one flow for first deployment, bug fixes, and incremental solutio
 Set `IGA_PROFILE_IDS` to an explicit empty value when you want `IGA_SOLUTION_IDS` to be the complete selection rather than layering direct solutions on the default profile.
 
 Reconciliation uses a blob lease to prevent overlapping timers, Logic Apps, or deployment hooks from mutating the same Entra state concurrently. Run reports include `succeeded`, `partial-failure`, `failed`, or concurrent-skip status and persist the current retirement candidates to `iga-reports/pending-approval.json`.
+
+Azure Monitor rules query only the compact health trace. They cover failed/partial runs, repeated lock contention, authorization/capability warnings, unresolved bootstrap identities, retirement candidates beyond grace, and large membership changes. Action groups are optional; empty `IGA_MONITORING_ACTION_GROUP_IDS` still deploys evaluable alerts without notification endpoints. Health telemetry contains counts, statuses, warning codes, and timing only. It does not include bearer tokens, request bodies, member IDs, raw Graph payloads, or error text.
 
 The resource-group delete lock is enabled by default. Set `IGA_ENABLE_DELETE_LOCK=false` and run `azd provision` before `azd down`, or remove the lock explicitly for disposable environments.
 
@@ -295,5 +322,8 @@ To preview intended changes without applying them after deployment:
 
 ```powershell
 $body = @{ planOnly = $true } | ConvertTo-Json
-az rest --method post --url "https://<functionapp>.azurewebsites.net/api/reconcile?code=<function-key>" --headers "Content-Type=application/json" --body $body
+$token = az account get-access-token --resource $env:IGA_FUNCTION_AUTH_AUDIENCE --query accessToken --output tsv
+Invoke-RestMethod -Method Post -Uri "https://<functionapp>.azurewebsites.net/api/reconcile" -Authentication Bearer -Token (ConvertTo-SecureString $token -AsPlainText -Force) -ContentType 'application/json' -Body $body
 ```
+
+The current Azure CLI principal must be present in the Function authorization policy. Set `IGA_RUN_POSTDEPLOY_RECONCILE=false` to opt out of local postdeploy invocation. If postdeploy remains enabled while `IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER=false`, the hook fails before token acquisition with configuration guidance; there is no shared-key fallback. Azure Functions Core Tools does not emulate App Service Authentication, so the local HTTP trigger remains host-anonymous for development and must not be exposed beyond the local machine.

@@ -495,6 +495,9 @@ function New-IgaReport {
         catalogDisplayName = $Foundation.catalogDisplayName
         persistenceMode = Get-IgaPersistenceMode
         status = 'running'
+        startedAt = Get-IgaUtcTimestamp
+        completedAt = $null
+        durationMs = 0
         solutions = @($Solutions | ForEach-Object { $_.id })
         operations = New-Object System.Collections.Generic.List[object]
         warnings = New-Object System.Collections.Generic.List[object]
@@ -504,7 +507,71 @@ function New-IgaReport {
             staleEntries = New-Object System.Collections.Generic.List[object]
             pendingApproval = New-Object System.Collections.Generic.List[object]
         }
+        health = $null
     }
+}
+
+function Complete-IgaReportHealth {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Report
+    )
+
+    $completedAt = Get-IgaUtcTimestamp
+    $startedAtValue = [datetimeoffset]::Parse([string]$Report.startedAt)
+    $completedAtValue = [datetimeoffset]::Parse($completedAt)
+    $membershipActions = @('add-bootstrap-group-member', 'add-access-package-assignment', 'remove-access-package-assignment')
+    $warningCodeCounts = [ordered]@{}
+    foreach ($warning in @($Report.warnings)) {
+        $code = [string]$warning.code
+        if (-not $warningCodeCounts.Contains($code)) {
+            $warningCodeCounts[$code] = 0
+        }
+        $warningCodeCounts[$code]++
+    }
+
+    $authorizationWarningCodes = @('bridge-source-unavailable', 'graph-retry')
+    $authorizationWarningCount = @($Report.warnings | Where-Object { $authorizationWarningCodes -contains [string]$_.code }).Count
+    $membershipChanges = @($Report.operations | Where-Object { $membershipActions -contains [string]$_.action })
+    $largestMembershipChange = 0
+    if ($membershipChanges.Count -gt 0) {
+        $largestMembershipChange = [int](($membershipChanges | Group-Object -Property target | Sort-Object -Property Count -Descending | Select-Object -First 1).Count)
+    }
+
+    $Report.completedAt = $completedAt
+    $Report.durationMs = [math]::Max(0, [long]($completedAtValue - $startedAtValue).TotalMilliseconds)
+    $Report.health = [ordered]@{
+        schemaVersion = 1
+        eventName = 'IgaReconciliationHealth'
+        status = [string]$Report.status
+        executionMode = [string]$Report.executionMode
+        planOnly = [bool]$Report.planOnly
+        durationMs = [long]$Report.durationMs
+        operationCount = @($Report.operations).Count
+        warningCount = @($Report.warnings).Count
+        errorCount = @($Report.errors).Count
+        warningCodeCounts = $warningCodeCounts
+        authorizationWarningCount = $authorizationWarningCount
+        unresolvedBootstrapCount = @($Report.warnings | Where-Object { $_.code -eq 'bootstrap-identity-unresolved' }).Count
+        pendingRetirementCount = @($Report.lifecycle.pendingApproval).Count
+        membershipChangeCount = $membershipChanges.Count
+        largestMembershipChange = $largestMembershipChange
+        lockSkipped = $Report.status -eq 'skipped-concurrent-run'
+    }
+}
+
+function Write-IgaHealthTelemetry {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Report
+    )
+
+    if ($null -eq $Report.health) {
+        Complete-IgaReportHealth -Report $Report
+    }
+
+    $healthJson = $Report.health | ConvertTo-Json -Compress -Depth 20
+    Write-Information "IgaReconciliationHealth $healthJson" -InformationAction Continue
 }
 
 function Add-IgaOperation {
@@ -1125,6 +1192,16 @@ function Save-IgaRunReport {
     }
 }
 
+function Save-IgaLockObservation {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Report
+    )
+
+    $timestampKey = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfffZ')
+    Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.reportsContainerName -BlobName "lock-observations/$timestampKey.json" -Value $Report
+}
+
 function Get-IgaPlaceholderId {
     param(
         [Parameter(Mandatory)]
@@ -1270,9 +1347,15 @@ function Ensure-IgaGroupMembers {
 
         Add-IgaOperation -Action 'add-bootstrap-group-member' -Target $Group.displayName -Details $memberId
         if (-not (Test-IgaPlanOnly)) {
-            Invoke-IgaGraphRequest -Method POST -Uri "/v1.0/groups/$($Group.id)/members/`$ref" -Body @{
-                '@odata.id' = "https://graph.microsoft.com/v1.0/directoryObjects/$memberId"
-            } | Out-Null
+            try {
+                Invoke-IgaGraphRequest -Method POST -Uri "/v1.0/groups/$($Group.id)/members/`$ref" -Body @{
+                    '@odata.id' = "https://graph.microsoft.com/v1.0/directoryObjects/$memberId"
+                } | Out-Null
+            }
+            catch {
+                Add-IgaWarning -Code 'bootstrap-identity-unresolved' -Target $Group.displayName -Message 'A configured bootstrap identity could not be added. Review the durable report and Graph permissions.'
+                throw
+            }
         }
     }
 }
@@ -2257,6 +2340,9 @@ function Invoke-IgaReconciliation {
         if ($null -eq $reconciliationLock) {
             $script:IgaContext.report.status = 'skipped-concurrent-run'
             Add-IgaWarning -Code 'reconciliation-lock-held' -Message 'Another reconciliation run is already active. This run was skipped.'
+            Complete-IgaReportHealth -Report $script:IgaContext.report
+            Write-IgaHealthTelemetry -Report $script:IgaContext.report
+            Save-IgaLockObservation -Report $script:IgaContext.report
             return $script:IgaContext.report
         }
 
@@ -2299,6 +2385,8 @@ function Invoke-IgaReconciliation {
     finally {
         try {
             if ($null -ne $reconciliationLock) {
+                Complete-IgaReportHealth -Report $script:IgaContext.report
+                Write-IgaHealthTelemetry -Report $script:IgaContext.report
                 Save-IgaRunReport -Report $script:IgaContext.report
             }
         }
