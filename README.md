@@ -39,7 +39,13 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_REPORTS_CONTAINER_NAME` | Blob container used to persist latest and historical run reports | `iga-reports` |
 | `IGA_RETIREMENT_GRACE_DAYS` | Days a stale discovered value waits before it is flagged for retirement approval | `14` |
 | `IGA_GROUP_OWNER_OBJECT_IDS` | Comma-separated owner object IDs applied to managed groups | empty |
-| `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` | Comma-separated user or service-principal object IDs added to each secure-app allow-group | empty |
+| `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` | Legacy comma-separated Entra user object IDs added to each secure-app allow-group | empty |
+| `IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES` | Comma-separated Entra user object IDs or UPNs added to each secure-app allow-group | empty |
+| `IGA_EMERGENCY_GROUP_ENABLED` | Creates one optional bootstrap/emergency group assigned across enabled restricted administrative apps | `false` |
+| `IGA_EMERGENCY_GROUP_NAME_SEGMENT` | Name segment for the shared emergency group | `emergency-bootstrap` |
+| `IGA_EMERGENCY_BOOTSTRAP_IDENTITY_REFERENCES` | Explicit enabled member-user object IDs or UPNs added to the emergency group | empty |
+| `IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON` | Explicit access-package policy instances keyed by solution and template | `[]` |
+| `IGA_PIM_GROUP_CONFIG_JSON` | Explicit opt-in PIM for Groups settings keyed by secure-app solution | `[]` |
 | `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation | `[iga:do-not-manage]` |
 | `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
 | `IGA_RUN_POSTDEPLOY_RECONCILE` | When `true`, the post-deploy hook invokes the HTTP reconcile function after code deployment | `true` |
@@ -132,6 +138,8 @@ When you enable `device-attribute-core`, the grant script also adds:
 
 - `Device.Read.All`
 
+When `IGA_PIM_GROUP_CONFIG_JSON` contains a configuration, the grant script also adds `PrivilegedAccess.ReadWrite.AzureADGroup`. PIM for Groups additionally depends on tenant licensing, API availability, and the caller's effective authorization. Those limitations are recorded as capability results and do not abort unrelated reconciliation.
+
 Use the provided script after deployment if you want to grant them from your workstation:
 
 ```powershell
@@ -211,9 +219,56 @@ The secure app solutions:
 - add the group to the dedicated catalog
 - create an access package for that group
 
-Requiring assignment is intentional for these commonly abused administrative clients. Users receive access by temporary allow-group membership, ideally through an access package and/or PIM for Groups. Set `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` to seed trusted administrators during deployment. Bootstrap reconciliation is additive and never removes existing members.
+Requiring assignment is intentional for these commonly abused administrative clients. Users receive access by temporary allow-group membership, ideally through an access package and/or PIM for Groups. Set `IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES` to Entra user object IDs, UPNs, or both. The legacy `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` setting remains supported and is combined with the new setting.
 
-The starter intentionally **does not create user-facing request policies** for secure app packages by default. Those policies are tenant-specific and should be added through config once the approver/requestor model is known.
+Bootstrap references resolve through Microsoft Graph before membership changes. Only enabled member users are accepted; malformed, missing, ambiguous, guest, disabled, and otherwise unusable identities are skipped and recorded in the durable report's `identityResolution` collection. Reconciliation is additive and never removes existing members.
+
+The opt-in restricted catalog includes Azure CLI, Azure PowerShell, Microsoft Graph PowerShell, Exchange Online PowerShell/REST administration, Microsoft Teams PowerShell, and SharePoint Online PowerShell. Each solution uses a stable solution ID and an exact configured first-party `appId`. The reconciler refuses ambiguous exact matches and reports missing principals rather than falling back to display-name matching or creating a principal by default. Azure Developer CLI is not modeled as a separate client because no authoritative distinct first-party app registration was verified; use the Azure CLI solution when `azd` authenticates through that client identity.
+
+An optional shared emergency group can be enabled with `IGA_EMERGENCY_GROUP_ENABLED=true`. Its explicit identities are resolved with the same checks and are added to every enabled restricted app; existing membership is never removed.
+
+### Access-package policy templates
+
+Policies remain inert until `IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON` explicitly selects a solution and template. Shipped templates are `short-lived-admin-approval`, `manager-security-approval`, `administrator-assigned`, and `emergency-short-duration`. Requestors, approvers, and durations are tenant inputs, for example:
+
+```json
+[
+  {
+    "solutionId": "secure-app-azure-cli",
+    "templateId": "short-lived-admin-approval",
+    "requestorObjectIds": ["11111111-1111-1111-1111-111111111111"],
+    "approverObjectIds": ["22222222-2222-2222-2222-222222222222"],
+    "durationInDays": 1
+  }
+]
+```
+
+The reconciler marks policies with `[azd-entra-iga:policy:<templateId>]`, updates only policies carrying that exact ownership marker, and refuses unmanaged display-name collisions. It does not infer tenant scopes or approvers.
+
+### PIM for Groups
+
+PIM is opt-in per secure-app group. Principal and approver object IDs are explicit; activation and eligibility durations are bounded configuration:
+
+```json
+[
+  {
+    "solutionId": "secure-app-azure-cli",
+    "principalObjectIds": ["11111111-1111-1111-1111-111111111111"],
+    "accessId": "member",
+    "eligibilityDurationDays": 30,
+    "activationDurationHours": 1,
+    "requireMfa": true,
+    "requireJustification": true,
+    "requireApproval": true,
+    "approverObjectIds": ["22222222-2222-2222-2222-222222222222"],
+    "authenticationContextId": "c1"
+  }
+]
+```
+
+Unsupported licensing, unavailable APIs, and insufficient authorization are isolated in the durable report's `capabilities` collection. They do not corrupt or roll back the other identity and access reconciliation paths.
+
+**Migration:** `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` remains accepted, but its values are now resolved and validated as enabled member users. A legacy service-principal object ID in that variable is reported as unusable rather than added to groups.
 
 ## Config files
 
@@ -252,7 +307,7 @@ This repo now ships scaffold assets for the scenarios that should stay tenant-sp
 Export helpers:
 
 ```powershell
-pwsh .\scripts\export-policy-template.ps1 -TemplateId user-self-service-manager-approval
+pwsh .\scripts\export-policy-template.ps1 -TemplateId short-lived-admin-approval
 pwsh .\scripts\export-logicapp-scenario.ps1 -ScenarioId maintenance-webhook
 pwsh .\scripts\export-solution-blueprint.ps1 -SolutionId secure-app-azure-cli
 ```

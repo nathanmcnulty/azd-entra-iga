@@ -64,6 +64,24 @@ param igaGroupOwnerObjectIds string = ''
 @description('Comma-separated directory object IDs added idempotently to every secure administrative-tool allow-group. Existing members are never removed.')
 param igaSecureAppBootstrapMemberObjectIds string = ''
 
+@description('Comma-separated Entra user object IDs or UPNs added idempotently to every secure administrative-tool allow-group. Existing members are never removed.')
+param igaSecureAppBootstrapIdentityReferences string = ''
+
+@description('Whether to create a dedicated emergency/bootstrap group and assign it to every enabled restricted administrative-tool application.')
+param igaEmergencyGroupEnabled string = 'false'
+
+@description('Name segment used for the dedicated emergency/bootstrap group.')
+param igaEmergencyGroupNameSegment string = 'emergency-bootstrap'
+
+@description('Comma-separated Entra user object IDs or UPNs added idempotently to the emergency/bootstrap group.')
+param igaEmergencyBootstrapIdentityReferences string = ''
+
+@description('JSON array of explicitly enabled access-package policy configurations keyed by solutionId and templateId.')
+param igaAccessPackagePolicyConfigJson string = '[]'
+
+@description('JSON array of optional PIM for Groups configurations keyed by secure-app solutionId with explicit principals, approvers, and activation controls.')
+param igaPimGroupConfigJson string = '[]'
+
 @description('Description marker that causes an existing group to be excluded from automated management.')
 param igaDoNotManageTag string = '[iga:do-not-manage]'
 
@@ -304,6 +322,12 @@ module api './app/api.bicep' = {
       IGA_RETIREMENT_GRACE_DAYS: igaRetirementGraceDays
       IGA_GROUP_OWNER_OBJECT_IDS: igaGroupOwnerObjectIds
       IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS: igaSecureAppBootstrapMemberObjectIds
+      IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES: igaSecureAppBootstrapIdentityReferences
+      IGA_EMERGENCY_GROUP_ENABLED: igaEmergencyGroupEnabled
+      IGA_EMERGENCY_GROUP_NAME_SEGMENT: igaEmergencyGroupNameSegment
+      IGA_EMERGENCY_BOOTSTRAP_IDENTITY_REFERENCES: igaEmergencyBootstrapIdentityReferences
+      IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON: igaAccessPackagePolicyConfigJson
+      IGA_PIM_GROUP_CONFIG_JSON: igaPimGroupConfigJson
       IGA_DO_NOT_MANAGE_TAG: igaDoNotManageTag
       DISCOVERY_TIMER_SCHEDULE: igaDiscoverySchedule
       TIMER_SCHEDULE: igaReconcileSchedule

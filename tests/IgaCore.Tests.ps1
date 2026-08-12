@@ -156,6 +156,39 @@ Assert-IgaEqual 'Access package owned changes only' $assignmentSync.Count 2
 Assert-IgaEqual 'Access package add request' ($assignmentSync.body | Where-Object requestType -eq 'adminAdd').assignment.targetId 'add'
 Assert-IgaEqual 'Access package removal filters ownership and state' ($assignmentSync.body | Where-Object requestType -eq 'adminRemove').assignment.targetId 'remove'
 
+Assert-IgaTrue 'Object ID classification' (Invoke-IgaModule $module { Test-IgaDirectoryObjectId -Value '11111111-1111-1111-1111-111111111111' })
+Assert-IgaTrue 'UPN classification' (-not (Invoke-IgaModule $module { Test-IgaDirectoryObjectId -Value 'admin@contoso.com' }))
+
+$usableUser = Invoke-IgaModule $module { Get-IgaBootstrapUserUsability -User ([pscustomobject]@{ id = '1'; userType = 'Member'; accountEnabled = $true }) }
+$guestUser = Invoke-IgaModule $module { Get-IgaBootstrapUserUsability -User ([pscustomobject]@{ id = '2'; userType = 'Guest'; accountEnabled = $true }) }
+$disabledUser = Invoke-IgaModule $module { Get-IgaBootstrapUserUsability -User ([pscustomobject]@{ id = '3'; userType = 'Member'; accountEnabled = $false }) }
+Assert-IgaTrue -Name 'Enabled member usability' -Condition $usableUser.usable
+Assert-IgaEqual -Name 'Guest rejection code' -Actual $guestUser.code -Expected 'guest'
+Assert-IgaEqual -Name 'Disabled rejection code' -Actual $disabledUser.code -Expected 'disabled'
+
+$templates = (Get-Content -Raw (Join-Path (Join-Path $PSScriptRoot '..\src\config') 'policy-templates.json') | ConvertFrom-Json -Depth 100).templates
+$shortPolicy = Invoke-IgaModule $module { param($Template) New-IgaAccessPackagePolicyBody -AccessPackage ([pscustomobject]@{ id = 'package-1' }) -Template $Template -Config ([pscustomobject]@{ requestorObjectIds = @('11111111-1111-1111-1111-111111111111'); approverObjectIds = @('22222222-2222-2222-2222-222222222222'); durationInDays = 2 }) } @(($templates | Where-Object id -eq 'short-lived-admin-approval'))
+Assert-IgaTrue -Name 'Policy ownership marker' -Condition ($shortPolicy.description.StartsWith('[azd-entra-iga:policy:short-lived-admin-approval]'))
+Assert-IgaEqual -Name 'Policy expiration duration' -Actual $shortPolicy.expiration.duration -Expected 'P2D'
+
+$missingApproverRejected = $false
+try {
+    Invoke-IgaModule $module { param($Template) New-IgaAccessPackagePolicyBody -AccessPackage ([pscustomobject]@{ id = 'package-1' }) -Template $Template -Config ([pscustomobject]@{ requestorObjectIds = @('11111111-1111-1111-1111-111111111111'); approverObjectIds = @() }) } @(($templates | Where-Object id -eq 'short-lived-admin-approval')) | Out-Null
+}
+catch { $missingApproverRejected = $_.Exception.Message -match 'explicit approverObjectIds' }
+Assert-IgaTrue -Name 'Policy explicit approver validation' -Condition $missingApproverRejected
+
+$pimSettings = Invoke-IgaModule $module { Get-IgaPimGroupSettings -Config ([pscustomobject]@{ principalObjectIds = @('11111111-1111-1111-1111-111111111111'); accessId = 'member'; eligibilityDurationDays = 14; activationDurationHours = 2; requireMfa = $true; requireJustification = $true; requireApproval = $true; approverObjectIds = @('22222222-2222-2222-2222-222222222222'); authenticationContextId = 'c1' }) }
+Assert-IgaEqual -Name 'PIM eligibility duration' -Actual $pimSettings.eligibilityDurationDays -Expected 14
+Assert-IgaTrue -Name 'PIM MFA requirement' -Condition $pimSettings.requireMfa
+Assert-IgaEqual 'PIM forbidden capability status' (Invoke-IgaModule $module { Get-IgaPimCapabilityStatus -Exception ([System.Exception]::new('403 Forbidden')) }) 'unauthorized'
+
+$stableA = Invoke-IgaModule $module { ConvertTo-IgaStableMailNickname -ReadableValue 'IGA Finance' -StableKey 'dynamic-department|Finance' -MaxLength 64 }
+$stableB = Invoke-IgaModule $module { ConvertTo-IgaStableMailNickname -ReadableValue 'IGA Finance' -StableKey 'dynamic-department|Finance' -MaxLength 64 }
+$stableOther = Invoke-IgaModule $module { ConvertTo-IgaStableMailNickname -ReadableValue 'IGA Finance' -StableKey 'dynamic-department|finance-2' -MaxLength 64 }
+Assert-IgaEqual -Name 'Stable nickname repeatability' -Actual $stableA -Expected $stableB
+Assert-IgaTrue -Name 'Stable nickname collision suffix' -Condition ($stableA -ne $stableOther)
+Assert-IgaTrue -Name 'Stable nickname length' -Condition ($stableA.Length -le 64)
 $module = Import-IgaTestModule
 $emptyDiscovery = Invoke-IgaModule $module {
     Resolve-IgaAttributeCandidates -Solution ([pscustomobject]@{ id='empty'; attributeName='department'; minMemberCount=1; maxDistinctValues=10 }) -Objects @()
@@ -225,6 +258,33 @@ $devicePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -
 Assert-IgaTrue 'Permission metadata includes selected device permission' ($devicePermissions -contains 'Device.Read.All')
 $basePermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -ProfileIds '' -SolutionIds 'secure-app-azure-cli' -ProfileSelectionWasProvided $true)
 Assert-IgaTrue 'Permission metadata excludes unselected device permission' ($basePermissions -notcontains 'Device.Read.All')
+$pimPermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot -ProfileIds '' -SolutionIds 'secure-app-azure-cli' -PimGroupConfigJson '[{"solutionId":"secure-app-azure-cli"}]' -ProfileSelectionWasProvided $true)
+Assert-IgaTrue 'Permission metadata includes PIM permission when configured' ($pimPermissions -contains 'PrivilegedAccess.ReadWrite.AzureADGroup')
+
+$savedProfileIds = $env:IGA_PROFILE_IDS
+$savedSolutionIds = $env:IGA_SOLUTION_IDS
+$savedPrefix = $env:IGA_NAME_PREFIX
+$savedBootstrapReferences = $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES
+$savedPimConfig = $env:IGA_PIM_GROUP_CONFIG_JSON
+try {
+    $env:IGA_PROFILE_IDS = ''
+    $env:IGA_SOLUTION_IDS = 'secure-app-azure-cli'
+    $env:IGA_NAME_PREFIX = 'iga-test'
+    $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES = 'admin@contoso.com,11111111-1111-1111-1111-111111111111'
+    $env:IGA_PIM_GROUP_CONFIG_JSON = '[{"solutionId":"secure-app-azure-cli","principalObjectIds":["11111111-1111-1111-1111-111111111111"]}]'
+    $foundation = Invoke-IgaModule $module { Get-IgaFoundationConfig }
+    Assert-IgaEqual -Name 'Explicit empty profile count' -Actual @($foundation.profileIds).Count -Expected 0
+    Assert-IgaEqual -Name 'Direct solution count' -Actual @($foundation.directSolutions).Count -Expected 1
+    Assert-IgaEqual -Name 'Bootstrap identity reference count' -Actual @($foundation.secureAppBootstrapIdentityReferences).Count -Expected 2
+    Assert-IgaEqual -Name 'PIM group config count' -Actual @($foundation.pimGroupConfigs).Count -Expected 1
+}
+finally {
+    $env:IGA_PROFILE_IDS = $savedProfileIds
+    $env:IGA_SOLUTION_IDS = $savedSolutionIds
+    $env:IGA_NAME_PREFIX = $savedPrefix
+    $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES = $savedBootstrapReferences
+    $env:IGA_PIM_GROUP_CONFIG_JSON = $savedPimConfig
+}
 
 $healthReport = [ordered]@{
     startedAt = [datetimeoffset]::UtcNow.AddSeconds(-1).ToString('o')

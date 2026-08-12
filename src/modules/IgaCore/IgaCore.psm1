@@ -37,6 +37,55 @@ function Get-IgaStringList {
     )
 }
 
+function Test-IgaDirectoryObjectId {
+    param(
+        [AllowNull()]
+        [string]$Value
+    )
+
+    $parsed = [guid]::Empty
+    -not [string]::IsNullOrWhiteSpace($Value) -and [guid]::TryParse($Value, [ref]$parsed)
+}
+
+function Get-IgaBootstrapUserUsability {
+    param(
+        [AllowNull()]
+        [object]$User
+    )
+
+    if ($null -eq $User -or [string]::IsNullOrWhiteSpace([string]$User.id)) {
+        return [pscustomobject]@{ usable = $false; code = 'unusable'; message = 'The resolved directory object is not a usable user.' }
+    }
+
+    if ([string]$User.userType -eq 'Guest') {
+        return [pscustomobject]@{ usable = $false; code = 'guest'; message = 'Guest users cannot be used as secure-app bootstrap identities.' }
+    }
+
+    if ($User.accountEnabled -ne $true) {
+        return [pscustomobject]@{ usable = $false; code = 'disabled'; message = 'Disabled users cannot be used as secure-app bootstrap identities.' }
+    }
+
+    [pscustomobject]@{ usable = $true; code = 'resolved'; message = 'The identity resolved to an enabled member user.' }
+}
+
+function ConvertFrom-IgaEnvironmentJson {
+    param(
+        [AllowNull()][string]$Value,
+        [Parameter(Mandatory)][string]$SettingName
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return @()
+    }
+
+    try {
+        @($Value | ConvertFrom-Json -Depth 100)
+    }
+    catch {
+        throw "App setting '$SettingName' must contain valid JSON. $($_.Exception.Message)"
+    }
+}
+
 function ConvertTo-IgaStringArray {
     param(
         [AllowNull()]
@@ -502,13 +551,51 @@ function New-IgaReport {
         operations = New-Object System.Collections.Generic.List[object]
         warnings = New-Object System.Collections.Generic.List[object]
         errors = New-Object System.Collections.Generic.List[object]
+        capabilities = New-Object System.Collections.Generic.List[object]
         suppressedValues = New-Object System.Collections.Generic.List[object]
+        identityResolution = New-Object System.Collections.Generic.List[object]
         lifecycle = [ordered]@{
             staleEntries = New-Object System.Collections.Generic.List[object]
             pendingApproval = New-Object System.Collections.Generic.List[object]
         }
         health = $null
     }
+}
+
+function Add-IgaCapabilityResult {
+    param(
+        [Parameter(Mandatory)][string]$Capability,
+        [Parameter(Mandatory)][string]$Status,
+        [Parameter(Mandatory)][string]$Target,
+        [string]$Message = ''
+    )
+
+    $script:IgaContext.report.capabilities.Add([pscustomobject]@{
+        capability = $Capability
+        status = $Status
+        target = $Target
+        message = $Message
+    }) | Out-Null
+}
+
+function Add-IgaIdentityResolution {
+    param(
+        [Parameter(Mandatory)][string]$Reference,
+        [Parameter(Mandatory)][string]$ReferenceType,
+        [Parameter(Mandatory)][string]$Status,
+        [string]$ObjectId = '',
+        [string]$UserPrincipalName = '',
+        [string]$Message = ''
+    )
+
+    $script:IgaContext.report.identityResolution.Add([pscustomobject]@{
+        reference = $Reference
+        referenceType = $ReferenceType
+        status = $Status
+        objectId = $ObjectId
+        userPrincipalName = $UserPrincipalName
+        message = $Message
+    }) | Out-Null
 }
 
 function Complete-IgaReportHealth {
@@ -820,6 +907,7 @@ function Get-IgaGraphCollection {
             foreach ($item in @($valueProperty.Value)) {
                 $items.Add($item) | Out-Null
             }
+
         }
 
         $nextLinkProperty = $response.PSObject.Properties['@odata.nextLink']
@@ -832,6 +920,57 @@ function Get-IgaGraphCollection {
     }
 
     $items.ToArray()
+}
+
+function Resolve-IgaBootstrapUserReferences {
+    param(
+        [string[]]$References = @()
+    )
+
+    $resolvedObjectIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    $uniqueReferences = @($References | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+
+    foreach ($reference in $uniqueReferences) {
+        $referenceType = if (Test-IgaDirectoryObjectId -Value $reference) { 'objectId' } else { 'userPrincipalName' }
+        try {
+            if ($referenceType -eq 'objectId') {
+                $encodedId = [uri]::EscapeDataString($reference)
+                $matches = @((Invoke-IgaGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/users/$encodedId?`$select=id,userPrincipalName,userType,accountEnabled"))
+            }
+            else {
+                if ($reference -notmatch '^[^@\s]+@[^@\s]+$') {
+                    Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'malformed' -Message 'The identity reference is neither an Entra object ID nor a valid UPN.'
+                    continue
+                }
+
+                $escapedUpn = $reference.Replace("'", "''")
+                $filter = [uri]::EscapeDataString("userPrincipalName eq '$escapedUpn'")
+                $matches = @(Get-IgaGraphCollection -Uri "https://graph.microsoft.com/v1.0/users?`$filter=$filter&`$select=id,userPrincipalName,userType,accountEnabled&`$top=2")
+            }
+
+            if ($matches.Count -eq 0) {
+                Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message 'No Entra user matched the identity reference.'
+                continue
+            }
+
+            if ($matches.Count -gt 1) {
+                Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'ambiguous' -Message 'More than one Entra user matched the identity reference.'
+                continue
+            }
+
+            $user = $matches[0]
+            $usability = Get-IgaBootstrapUserUsability -User $user
+            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status $usability.code -ObjectId ([string]$user.id) -UserPrincipalName ([string]$user.userPrincipalName) -Message $usability.message
+            if ($usability.usable) {
+                $resolvedObjectIds.Add([string]$user.id) | Out-Null
+            }
+        }
+        catch {
+            Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message $_.Exception.Message
+        }
+    }
+
+    @($resolvedObjectIds)
 }
 
 function Get-IgaFoundationConfig {
@@ -868,6 +1007,14 @@ function Get-IgaFoundationConfig {
         retirementGraceDays = if (-not [string]::IsNullOrWhiteSpace($env:IGA_RETIREMENT_GRACE_DAYS)) { [int]$env:IGA_RETIREMENT_GRACE_DAYS } else { 14 }
         groupOwnerObjectIds = @(Get-IgaStringList -Value $env:IGA_GROUP_OWNER_OBJECT_IDS)
         secureAppBootstrapMemberObjectIds = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS)
+        secureAppBootstrapIdentityReferences = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES)
+        resolvedSecureAppBootstrapMemberObjectIds = @()
+        emergencyGroupEnabled = [string]$env:IGA_EMERGENCY_GROUP_ENABLED -match '^(?i:true|1|yes)$'
+        emergencyGroupNameSegment = if (-not [string]::IsNullOrWhiteSpace($env:IGA_EMERGENCY_GROUP_NAME_SEGMENT)) { $env:IGA_EMERGENCY_GROUP_NAME_SEGMENT } else { 'emergency-bootstrap' }
+        emergencyBootstrapIdentityReferences = @(Get-IgaStringList -Value $env:IGA_EMERGENCY_BOOTSTRAP_IDENTITY_REFERENCES)
+        emergencyGroup = $null
+        accessPackagePolicyConfigs = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON -SettingName 'IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON')
+        pimGroupConfigs = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_PIM_GROUP_CONFIG_JSON -SettingName 'IGA_PIM_GROUP_CONFIG_JSON')
         doNotManageTag = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DO_NOT_MANAGE_TAG)) { $env:IGA_DO_NOT_MANAGE_TAG } else { '[iga:do-not-manage]' }
     }
 }
@@ -1708,6 +1855,109 @@ function Ensure-IgaAccessPackageRoleScope {
     }
 }
 
+function New-IgaAccessPackagePolicyBody {
+    param(
+        [Parameter(Mandatory)][object]$AccessPackage,
+        [Parameter(Mandatory)][object]$Template,
+        [Parameter(Mandatory)][object]$Config
+    )
+
+    $requestorIds = @(ConvertTo-IgaStringArray -Value $Config.requestorObjectIds)
+    $approverIds = @(ConvertTo-IgaStringArray -Value $Config.approverObjectIds)
+    $mode = [string]$Template.settings.approval.mode
+    if ([string]$Template.settings.requestorScope -eq 'explicitSubjects' -and $requestorIds.Count -eq 0) {
+        throw "Policy template '$($Template.id)' requires explicit requestorObjectIds."
+    }
+    if ($mode -ne 'none' -and $approverIds.Count -eq 0) {
+        throw "Policy template '$($Template.id)' requires explicit approverObjectIds."
+    }
+    foreach ($requestorId in $requestorIds) {
+        if (-not (Test-IgaDirectoryObjectId -Value $requestorId)) {
+            throw "Policy requestorObjectId '$requestorId' is not a valid Entra object ID."
+        }
+    }
+    foreach ($approverId in $approverIds) {
+        if (-not (Test-IgaDirectoryObjectId -Value $approverId)) {
+            throw "Policy approverObjectId '$approverId' is not a valid Entra object ID."
+        }
+    }
+
+    $durationProperty = $Config.PSObject.Properties['durationInDays']
+    $durationInDays = if ($null -ne $durationProperty -and $null -ne $durationProperty.Value) { [int]$durationProperty.Value } else { [int]$Template.settings.durationInDays }
+    if ($durationInDays -lt 1) { throw 'Policy durationInDays must be at least 1.' }
+    $marker = "[azd-entra-iga:policy:$($Template.id)]"
+    $requestorSettings = if ([string]$Template.settings.requestorScope -eq 'none') {
+        @{ scopeType = 'NoSubjects'; acceptRequests = $false; allowedRequestors = @() }
+    }
+    else {
+        @{ scopeType = 'SpecificDirectorySubjects'; acceptRequests = $true; allowedRequestors = @($requestorIds | ForEach-Object { @{ '@odata.type' = '#microsoft.graph.singleUser'; id = $_; isBackup = $false } }) }
+    }
+
+    $stages = @()
+    if ($mode -eq 'explicitApprovers' -or $mode -eq 'managerThenExplicitApprovers') {
+        if ($mode -eq 'managerThenExplicitApprovers') {
+            $stages += @{ approvalStageTimeOutInDays = [int]$Template.settings.approval.stageTimeoutDays; escalationApprovers = @(); escalationTimeInMinutes = 0; isApproverJustificationRequired = [bool]$Template.settings.approval.approverJustificationRequired; isEscalationEnabled = $false; primaryApprovers = @(@{ '@odata.type' = '#microsoft.graph.requestorManager'; managerLevel = 1; isBackup = $false }) }
+        }
+        $stages += @{ approvalStageTimeOutInDays = [int]$Template.settings.approval.stageTimeoutDays; escalationApprovers = @(); escalationTimeInMinutes = 0; isApproverJustificationRequired = [bool]$Template.settings.approval.approverJustificationRequired; isEscalationEnabled = $false; primaryApprovers = @($approverIds | ForEach-Object { @{ '@odata.type' = '#microsoft.graph.singleUser'; id = $_; isBackup = $false } }) }
+    }
+
+    @{
+        accessPackageId = $AccessPackage.id
+        displayName = "IGA $($Template.displayName)"
+        description = "$marker $($Template.description)"
+        expiration = @{ type = 'afterDuration'; duration = "P${durationInDays}D" }
+        requestorSettings = $requestorSettings
+        requestApprovalSettings = @{ isApprovalRequired = ($mode -ne 'none'); isApprovalRequiredForExtension = $false; isRequestorJustificationRequired = [bool]$Template.settings.requestJustificationRequired; approvalMode = if ($stages.Count -gt 0) { 'Serial' } else { 'NoApproval' }; approvalStages = $stages }
+        accessPackageNotificationSettings = @{ isAssignmentNotificationDisabled = [bool]$Template.settings.notifications.assignmentNotificationsDisabled }
+        accessReviewSettings = $null
+    }
+}
+
+function Ensure-IgaConfiguredAccessPackagePolicies {
+    param(
+        [Parameter(Mandatory)][object]$Foundation,
+        [Parameter(Mandatory)][object]$Solution,
+        [Parameter(Mandatory)][object]$AccessPackage
+    )
+
+    $configs = @($Foundation.accessPackagePolicyConfigs | Where-Object { [string]$_.solutionId -eq [string]$Solution.id })
+    if ($configs.Count -eq 0) { return }
+    $duplicateTemplateIds = @($configs | Group-Object { [string]$_.templateId } | Where-Object Count -gt 1 | ForEach-Object Name)
+    if ($duplicateTemplateIds.Count -gt 0) {
+        throw "Multiple access-package policy configurations target solution '$($Solution.id)' and template(s): $($duplicateTemplateIds -join ', ')."
+    }
+    $templates = @((Read-IgaJsonFile -Path (Join-Path (Get-IgaConfigRoot) 'policy-templates.json')).templates)
+
+    foreach ($config in $configs) {
+        $template = $templates | Where-Object { $_.id -eq [string]$config.templateId } | Select-Object -First 1
+        if ($null -eq $template) { throw "Unknown policy templateId '$($config.templateId)' for solution '$($Solution.id)'." }
+        if (@($template.supportedSolutionKinds) -notcontains [string]$Solution.kind) { throw "Policy template '$($template.id)' does not support solution kind '$($Solution.kind)'." }
+        $body = New-IgaAccessPackagePolicyBody -AccessPackage $AccessPackage -Template $template -Config $config
+        $marker = "[azd-entra-iga:policy:$($template.id)]"
+        if ($AccessPackage.id -like 'plan-*') {
+            Add-IgaOperation -Action 'create-access-package-policy' -Target $body.displayName -Details $Solution.id
+            continue
+        }
+
+        $policies = @(Get-IgaGraphCollection -Uri "/beta/identityGovernance/entitlementManagement/accessPackageAssignmentPolicies?`$filter=accessPackage/id eq '$($AccessPackage.id)'&`$select=id,displayName,description")
+        $owned = @($policies | Where-Object { [string]$_.description -like "$marker*" })
+        if ($owned.Count -gt 1) { throw "Multiple automation-owned policies use marker '$marker' for solution '$($Solution.id)'." }
+        if ($owned.Count -eq 0) {
+            $collision = $policies | Where-Object { $_.displayName -eq $body.displayName } | Select-Object -First 1
+            if ($null -ne $collision) {
+                Add-IgaWarning -Code 'policy-name-collision' -Target $Solution.id -Message "An unmanaged policy already uses display name '$($body.displayName)'; it was not adopted or changed."
+                continue
+            }
+            Add-IgaOperation -Action 'create-access-package-policy' -Target $body.displayName -Details $Solution.id
+            if (-not (Test-IgaPlanOnly)) { Invoke-IgaGraphRequest -Method POST -Uri '/beta/identityGovernance/entitlementManagement/accessPackageAssignmentPolicies' -Body $body | Out-Null }
+            continue
+        }
+
+        Add-IgaOperation -Action 'update-access-package-policy' -Target $body.displayName -Details $Solution.id
+        if (-not (Test-IgaPlanOnly)) { Invoke-IgaGraphRequest -Method PUT -Uri "/beta/identityGovernance/entitlementManagement/accessPackageAssignmentPolicies/$($owned[0].id)" -Body $body | Out-Null }
+    }
+}
+
 function Ensure-IgaAutomationPolicy {
     param(
         [Parameter(Mandatory)]
@@ -2167,6 +2417,7 @@ function Invoke-IgaAttributeGroupSolution {
         $resource = Ensure-IgaCatalogGroupResource -Catalog $Catalog -Group $group
         $accessPackage = Ensure-IgaAccessPackage -Catalog $Catalog -UniqueName $mailNickname -DisplayName $displayName -Description "Resources for $displayName." -IsHidden:$true
         Ensure-IgaAccessPackageRoleScope -AccessPackage $accessPackage -CatalogResource $resource -Group $group | Out-Null
+        Ensure-IgaConfiguredAccessPackagePolicies -Foundation $Foundation -Solution $Solution -AccessPackage $accessPackage
         $policy = Ensure-IgaAutomationPolicy -AccessPackage $accessPackage
         Sync-IgaAccessPackageAssignments -AccessPackage $accessPackage -Policy $policy -Group $group
     }
@@ -2218,22 +2469,34 @@ function Invoke-IgaBridgeAttributeGroupSolution {
 function Get-IgaServicePrincipalByAppId {
     param(
         [Parameter(Mandatory)]
-        [string]$AppId
+        [string]$AppId,
+
+        [bool]$AllowCreation = $false
     )
 
     $escapedAppId = ConvertTo-IgaODataLiteral -Value $AppId
-    Get-IgaGraphCollection -Uri "/v1.0/servicePrincipals?`$filter=appId eq '$escapedAppId'&`$select=id,appId,displayName,appRoleAssignmentRequired,appRoles" |
-        Select-Object -First 1
+    $matches = @(Get-IgaGraphCollection -Uri "/v1.0/servicePrincipals?`$filter=appId eq '$escapedAppId'&`$select=id,appId,displayName,appRoleAssignmentRequired,appRoles")
+    if ($matches.Count -gt 1) {
+        throw "Multiple service principals have the exact appId '$AppId'; refusing an ambiguous match."
+    }
+
+    $matches | Select-Object -First 1
 }
 
 function Ensure-IgaServicePrincipal {
     param(
         [Parameter(Mandatory)]
-        [string]$AppId
+        [string]$AppId,
+
+        [bool]$AllowCreation = $false
     )
 
     $servicePrincipal = Get-IgaServicePrincipalByAppId -AppId $AppId
     if ($null -eq $servicePrincipal) {
+        if (-not $AllowCreation) {
+            throw "No service principal with exact appId '$AppId' exists in the tenant; automatic creation is disabled for this solution."
+        }
+
         Add-IgaOperation -Action 'create-service-principal' -Target $AppId
         if (Test-IgaPlanOnly) {
             return [pscustomobject]@{
@@ -2267,6 +2530,220 @@ function Ensure-IgaServicePrincipal {
 
     $servicePrincipal
 }
+
+function Get-IgaPimGroupConfig {
+            param(
+                [Parameter(Mandatory)][object]$Foundation,
+                [Parameter(Mandatory)][object]$Solution
+            )
+
+            $matches = @($Foundation.pimGroupConfigs | Where-Object { [string]$_.solutionId -eq [string]$Solution.id })
+            if ($matches.Count -gt 1) {
+                throw "Multiple PIM group configurations target solution '$($Solution.id)'."
+            }
+
+            $matches | Select-Object -First 1
+        }
+
+        function Get-IgaPimGroupSettings {
+            param(
+                [Parameter(Mandatory)][object]$Config
+            )
+
+            $principalObjectIds = @(ConvertTo-IgaStringArray -Value $Config.principalObjectIds)
+            if ($principalObjectIds.Count -eq 0) {
+                throw 'PIM group configuration requires explicit principalObjectIds.'
+            }
+
+            foreach ($principalObjectId in $principalObjectIds) {
+                if (-not (Test-IgaDirectoryObjectId -Value $principalObjectId)) {
+                    throw "PIM principalObjectId '$principalObjectId' is not a valid Entra object ID."
+                }
+            }
+
+            $accessId = if ([string]$Config.accessId -eq 'owner') { 'owner' } else { 'member' }
+            $eligibilityDurationDays = if ($null -ne $Config.PSObject.Properties['eligibilityDurationDays']) { [int]$Config.eligibilityDurationDays } else { 30 }
+            $activationDurationHours = if ($null -ne $Config.PSObject.Properties['activationDurationHours']) { [int]$Config.activationDurationHours } else { 1 }
+            if ($eligibilityDurationDays -lt 1) { throw 'PIM eligibilityDurationDays must be at least 1.' }
+            if ($activationDurationHours -lt 1 -or $activationDurationHours -gt 24) { throw 'PIM activationDurationHours must be between 1 and 24.' }
+
+            $requireApproval = $null -ne $Config.PSObject.Properties['requireApproval'] -and [bool]$Config.requireApproval
+            $approverObjectIds = @(ConvertTo-IgaStringArray -Value $Config.approverObjectIds)
+            if ($requireApproval -and $approverObjectIds.Count -eq 0) {
+                throw 'PIM group approval requires explicit approverObjectIds.'
+            }
+
+            foreach ($approverObjectId in $approverObjectIds) {
+                if (-not (Test-IgaDirectoryObjectId -Value $approverObjectId)) {
+                    throw "PIM approverObjectId '$approverObjectId' is not a valid Entra object ID."
+                }
+            }
+
+            [pscustomobject]@{
+                principalObjectIds = $principalObjectIds
+                accessId = $accessId
+                eligibilityDurationDays = $eligibilityDurationDays
+                activationDurationHours = $activationDurationHours
+                requireMfa = $null -ne $Config.PSObject.Properties['requireMfa'] -and [bool]$Config.requireMfa
+                authenticationContextId = [string]$Config.authenticationContextId
+                requireJustification = $null -eq $Config.PSObject.Properties['requireJustification'] -or [bool]$Config.requireJustification
+                requireApproval = $requireApproval
+                approverObjectIds = $approverObjectIds
+            }
+        }
+
+        function Get-IgaPimCapabilityStatus {
+            param(
+                [Parameter(Mandatory)][System.Exception]$Exception
+            )
+
+            $message = $Exception.Message
+            if ($message -match '(?i)403|forbidden|authorization|permission|insufficient privileges') { return 'unauthorized' }
+            if ($message -match '(?i)402|license|licensing|premium|P1|P2') { return 'license-unavailable' }
+            if ($message -match '(?i)404|not found|unsupported|not available') { return 'api-unavailable' }
+            'failed'
+        }
+
+        function Ensure-IgaPimGroupPolicy {
+            param(
+                [Parameter(Mandatory)][object]$Group,
+                [Parameter(Mandatory)][object]$Settings
+            )
+
+            if ($Group.id -like 'plan-*') {
+                Add-IgaOperation -Action 'configure-pim-group-policy' -Target $Group.displayName -Details $Settings.accessId
+                return
+            }
+
+            $assignments = @(Get-IgaGraphCollection -Uri "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '$($Group.id)' and scopeType eq 'Group'&`$expand=policy(`$expand=rules)")
+            $assignment = $assignments | Where-Object { [string]$_.roleDefinitionId -eq [string]$Settings.accessId } | Select-Object -First 1
+            if ($null -eq $assignment -or $null -eq $assignment.policy) {
+                throw "PIM for Groups did not return a role management policy for '$($Group.displayName)' access '$($Settings.accessId)'."
+            }
+
+            $policyId = $assignment.policy.id
+            $rules = @($assignment.policy.rules)
+            $ruleBodies = @(
+                @{
+                    id = 'Expiration_EndUser_Assignment'
+                    body = @{
+                        '@odata.type' = '#microsoft.graph.unifiedRoleManagementPolicyExpirationRule'
+                        id = 'Expiration_EndUser_Assignment'
+                        isExpirationRequired = $true
+                        maximumDuration = "PT$($Settings.activationDurationHours)H"
+                        target = @{ '@odata.type' = 'microsoft.graph.unifiedRoleManagementPolicyRuleTarget'; caller = 'EndUser'; operations = @('All'); level = 'Assignment'; inheritableSettings = @(); enforcedSettings = @() }
+                    }
+                },
+                @{
+                    id = 'Enablement_EndUser_Assignment'
+                    body = @{
+                        '@odata.type' = '#microsoft.graph.unifiedRoleManagementPolicyEnablementRule'
+                        id = 'Enablement_EndUser_Assignment'
+                        enabledRules = @(
+                            if ($Settings.requireJustification) { 'Justification' }
+                            if ($Settings.requireMfa) { 'MultiFactorAuthentication' }
+                        )
+                        target = @{ '@odata.type' = 'microsoft.graph.unifiedRoleManagementPolicyRuleTarget'; caller = 'EndUser'; operations = @('All'); level = 'Assignment'; inheritableSettings = @(); enforcedSettings = @() }
+                    }
+                },
+                @{
+                    id = 'AuthenticationContext_EndUser_Assignment'
+                    body = @{
+                        '@odata.type' = '#microsoft.graph.unifiedRoleManagementPolicyAuthenticationContextRule'
+                        id = 'AuthenticationContext_EndUser_Assignment'
+                        isEnabled = -not [string]::IsNullOrWhiteSpace($Settings.authenticationContextId)
+                        claimValue = $Settings.authenticationContextId
+                        target = @{ '@odata.type' = 'microsoft.graph.unifiedRoleManagementPolicyRuleTarget'; caller = 'EndUser'; operations = @('All'); level = 'Assignment'; inheritableSettings = @(); enforcedSettings = @() }
+                    }
+                },
+                @{
+                    id = 'Approval_EndUser_Assignment'
+                    body = @{
+                        '@odata.type' = '#microsoft.graph.unifiedRoleManagementPolicyApprovalRule'
+                        id = 'Approval_EndUser_Assignment'
+                        setting = @{
+                            isApprovalRequired = $Settings.requireApproval
+                            isApprovalRequiredForExtension = $false
+                            isRequestorJustificationRequired = $Settings.requireJustification
+                            approvalMode = if ($Settings.requireApproval) { 'SingleStage' } else { 'NoApproval' }
+                            approvalStages = if ($Settings.requireApproval) { @(@{ approvalStageTimeOutInDays = 1; escalationApprovers = @(); escalationTimeInMinutes = 0; isApproverJustificationRequired = $true; isEscalationEnabled = $false; primaryApprovers = @($Settings.approverObjectIds | ForEach-Object { @{ '@odata.type' = '#microsoft.graph.singleUser'; id = $_; isBackup = $false; description = '' } }) }) } else { @() }
+                        }
+                        target = @{ '@odata.type' = 'microsoft.graph.unifiedRoleManagementPolicyRuleTarget'; caller = 'EndUser'; operations = @('All'); level = 'Assignment'; inheritableSettings = @(); enforcedSettings = @() }
+                    }
+                }
+            )
+
+            foreach ($ruleBody in $ruleBodies) {
+                if ($null -eq ($rules | Where-Object { $_.id -eq $ruleBody.id } | Select-Object -First 1)) {
+                    throw "PIM policy rule '$($ruleBody.id)' was not returned for '$($Group.displayName)'."
+                }
+                Add-IgaOperation -Action 'update-pim-group-policy-rule' -Target $Group.displayName -Details $ruleBody.id
+                if (-not (Test-IgaPlanOnly)) {
+                    Invoke-IgaGraphRequest -Method PATCH -Uri "/v1.0/policies/roleManagementPolicies/$policyId/rules/$($ruleBody.id)" -Body $ruleBody.body | Out-Null
+                }
+            }
+        }
+
+        function Ensure-IgaPimGroupEligibility {
+            param(
+                [Parameter(Mandatory)][object]$Group,
+                [Parameter(Mandatory)][object]$Settings
+            )
+
+            if ($Group.id -like 'plan-*') {
+                foreach ($principalObjectId in $Settings.principalObjectIds) {
+                    Add-IgaOperation -Action 'create-pim-group-eligibility' -Target $Group.displayName -Details "$($Settings.accessId):$principalObjectId"
+                }
+                return
+            }
+
+            $existing = @(Get-IgaGraphCollection -Uri "/v1.0/identityGovernance/privilegedAccess/group/eligibilitySchedules?`$filter=groupId eq '$($Group.id)'&`$select=principalId,accessId,status")
+            foreach ($principalObjectId in $Settings.principalObjectIds) {
+                $match = $existing | Where-Object { $_.principalId -eq $principalObjectId -and $_.accessId -eq $Settings.accessId } | Select-Object -First 1
+                if ($null -ne $match) {
+                    Add-IgaOperation -Action 'noop-pim-group-eligibility' -Target $Group.displayName -Details "$($Settings.accessId):$principalObjectId"
+                    continue
+                }
+
+                Add-IgaOperation -Action 'create-pim-group-eligibility' -Target $Group.displayName -Details "$($Settings.accessId):$principalObjectId"
+                if (-not (Test-IgaPlanOnly)) {
+                    Invoke-IgaGraphRequest -Method POST -Uri '/v1.0/identityGovernance/privilegedAccess/group/eligibilityScheduleRequests' -Body @{
+                        accessId = $Settings.accessId
+                        principalId = $principalObjectId
+                        groupId = $Group.id
+                        action = 'adminAssign'
+                        justification = 'Managed by azd-entra-iga explicit PIM group configuration.'
+                        scheduleInfo = @{
+                            startDateTime = Get-IgaUtcTimestamp
+                            expiration = @{ type = 'afterDuration'; duration = "P$($Settings.eligibilityDurationDays)D" }
+                        }
+                    } | Out-Null
+                }
+            }
+        }
+
+        function Invoke-IgaPimGroupReconciliation {
+            param(
+                [Parameter(Mandatory)][object]$Foundation,
+                [Parameter(Mandatory)][object]$Solution,
+                [Parameter(Mandatory)][object]$Group
+            )
+
+            $config = Get-IgaPimGroupConfig -Foundation $Foundation -Solution $Solution
+            if ($null -eq $config) { return }
+
+            try {
+                $settings = Get-IgaPimGroupSettings -Config $config
+                Ensure-IgaPimGroupPolicy -Group $Group -Settings $settings
+                Ensure-IgaPimGroupEligibility -Group $Group -Settings $settings
+                Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status 'configured' -Target $Solution.id -Message "Eligible $($settings.accessId) access is configured for $($settings.principalObjectIds.Count) explicit principal(s)."
+            }
+            catch {
+                $status = Get-IgaPimCapabilityStatus -Exception $_.Exception
+                Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status $status -Target $Solution.id -Message $_.Exception.Message
+                Add-IgaWarning -Code "pim-for-groups-$status" -Target $Solution.id -Message $_.Exception.Message
+            }
+        }
 
 function Get-IgaPreferredAppRoleId {
     param(
@@ -2339,14 +2816,21 @@ function Invoke-IgaSecureAppSolution {
         return
     }
 
-    Ensure-IgaGroupMembers -Group $group -MemberObjectIds $Foundation.secureAppBootstrapMemberObjectIds
+    Ensure-IgaGroupMembers -Group $group -MemberObjectIds $Foundation.resolvedSecureAppBootstrapMemberObjectIds
 
-    $servicePrincipal = Ensure-IgaServicePrincipal -AppId $Solution.appId
+    $allowCreationProperty = $Solution.PSObject.Properties['allowServicePrincipalCreation']
+    $allowCreation = $null -ne $allowCreationProperty -and [bool]$allowCreationProperty.Value
+    $servicePrincipal = Ensure-IgaServicePrincipal -AppId $Solution.appId -AllowCreation:$allowCreation
     Ensure-IgaGroupAppRoleAssignment -ServicePrincipal $servicePrincipal -Group $group
+    if ($null -ne $Foundation.emergencyGroup) {
+        Ensure-IgaGroupAppRoleAssignment -ServicePrincipal $servicePrincipal -Group $Foundation.emergencyGroup
+    }
 
     $resource = Ensure-IgaCatalogGroupResource -Catalog $Catalog -Group $group
     $accessPackage = Ensure-IgaAccessPackage -Catalog $Catalog -UniqueName $mailNickname -DisplayName $Solution.accessPackage.displayName -Description $Solution.accessPackage.description -IsHidden:$false
     Ensure-IgaAccessPackageRoleScope -AccessPackage $accessPackage -CatalogResource $resource -Group $group | Out-Null
+    Ensure-IgaConfiguredAccessPackagePolicies -Foundation $Foundation -Solution $Solution -AccessPackage $accessPackage
+    Invoke-IgaPimGroupReconciliation -Foundation $Foundation -Solution $Solution -Group $group
 
     if (-not $Foundation.secureAppPoliciesEnabledByDefault) {
         Add-IgaOperation -Action 'skip-default-policies' -Target $Solution.accessPackage.displayName -Details 'Starter secure app packages intentionally omit user-facing request policies.'
@@ -2383,6 +2867,17 @@ function Invoke-IgaReconciliation {
             Write-IgaHealthTelemetry -Report $script:IgaContext.report
             Save-IgaLockObservation -Report $script:IgaContext.report
             return $script:IgaContext.report
+        }
+
+        $bootstrapReferences = @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapMemberObjectIds') + @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapIdentityReferences')
+        $foundation | Add-Member -NotePropertyName resolvedSecureAppBootstrapMemberObjectIds -NotePropertyValue @(Resolve-IgaBootstrapUserReferences -References $bootstrapReferences) -Force
+
+        if ([bool](Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'emergencyGroupEnabled')) {
+            $emergencyDisplayName = "$($foundation.namePrefix)-$($foundation.emergencyGroupNameSegment)"
+            $emergencyGroup = Ensure-IgaGroup -DisplayName $emergencyDisplayName -MailNickname (ConvertTo-IgaSlug -Value $emergencyDisplayName -MaxLength 64) -Description 'Dedicated emergency/bootstrap access for restricted administrative tools.' -SolutionId 'secure-app-emergency-bootstrap' -ManagedValue 'shared' -ManagedObjectType 'group'
+            $emergencyMemberIds = @(Resolve-IgaBootstrapUserReferences -References (Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'emergencyBootstrapIdentityReferences'))
+            Ensure-IgaGroupMembers -Group $emergencyGroup -MemberObjectIds $emergencyMemberIds
+            $foundation | Add-Member -NotePropertyName emergencyGroup -NotePropertyValue $emergencyGroup -Force
         }
 
         $catalog = Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName

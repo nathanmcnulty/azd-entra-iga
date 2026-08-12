@@ -15,6 +15,7 @@ function Get-IgaRequiredGraphPermissions {
         [Parameter(Mandatory)][string]$ConfigRoot,
         [AllowNull()][AllowEmptyString()][string]$ProfileIds = $env:IGA_PROFILE_IDS,
         [AllowNull()][AllowEmptyString()][string]$SolutionIds = $env:IGA_SOLUTION_IDS,
+        [AllowNull()][AllowEmptyString()][string]$PimGroupConfigJson = $env:IGA_PIM_GROUP_CONFIG_JSON,
         [bool]$ProfileSelectionWasProvided = ($null -ne (Get-Item Env:IGA_PROFILE_IDS -ErrorAction SilentlyContinue))
     )
 
@@ -50,6 +51,10 @@ function Get-IgaRequiredGraphPermissions {
         foreach ($permission in $solutionPermissions) {
             if (-not [string]::IsNullOrWhiteSpace([string]$permission)) { [void]$permissions.Add([string]$permission) }
         }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($PimGroupConfigJson) -and $PimGroupConfigJson.Trim() -ne '[]') {
+        [void]$permissions.Add('PrivilegedAccess.ReadWrite.AzureADGroup')
     }
 
     @($permissions | Sort-Object)
