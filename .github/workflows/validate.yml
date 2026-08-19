@@ -12,7 +12,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Run offline tests
         shell: pwsh
         run: ./tests/IgaCore.Tests.ps1
@@ -20,6 +20,6 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-Repository.ps1
       - name: Build Bicep
-        uses: azure/CLI@v2
+        uses: azure/CLI@9eb25b8360668fb0ecbafa808d40e2197b2f5f52
         with:
           inlineScript: az bicep build --file infra/main.bicep --stdout > /dev/null
