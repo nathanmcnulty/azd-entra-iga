@@ -21,6 +21,19 @@ The starter uses the runtime that best fits each scenario:
 
 The first milestone in this repo implements the Function-based reconciliation foundation and the starter solution catalog. Logic Apps remain a first-class pattern in the config model, but the initial code path uses the reconciler so `azd up` can safely converge state.
 
+> [!IMPORTANT]
+> This is a starter implementation for controlled tenant pilots, not a turnkey least-privilege IGA product. `azd up` can create or update groups, access packages, app assignments, Logic Apps, and Graph permissions according to the selected profiles. Review the plan and required permissions before enabling additional profiles.
+
+## Quickstart
+
+Use an administrator who can deploy the Azure resources and approve the tenant permissions required by the selected solutions:
+
+```powershell
+azd init -t nathanmcnulty/azd-entra-iga && azd up
+```
+
+The default `starter-core` profile is the smallest supported starting point. Rerun `azd up` for idempotent updates; retirement and destructive teardown remain explicit operations. The resource-group delete lock is enabled by default, and `azd down` does not infer permission revocation or tenant-object retirement.
+
 ## Solution selection
 
 Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
