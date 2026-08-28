@@ -1,0 +1,58 @@
+# Identity and authentication
+
+## Administrator authority
+
+The deployment operator needs Azure deployment and role-assignment authority in the selected subscription and tenant authority to grant the selected Graph application permissions. Optional capabilities require effective authority for entitlement management, enterprise application assignments, and PIM for Groups.
+
+## Authentication flow
+
+Hooks reuse the selected Azure CLI identity and acquire resource-specific tokens in process. Use standard `azd auth login`, `az login`, `Connect-AzAccount`, or normal operating-system broker/browser authentication. Never use device-code authentication. Stop on account, tenant, subscription, audience, consent, or authorization mismatch.
+
+## Graph permissions
+
+The Function App uses a managed identity and Microsoft Graph REST through `Microsoft.Graph.Authentication` + `Invoke-MgGraphRequest`.
+
+On Linux Flex Consumption, PowerShell managed dependencies are not supported for this workload. The app vendors `Microsoft.Graph.Authentication` under `src\modules\` and imports it explicitly at runtime.
+
+The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
+
+The managed identity needs Microsoft Graph **application** permissions for the enabled solutions:
+
+- `Application.ReadWrite.All`
+- `AppRoleAssignment.ReadWrite.All`
+- `EntitlementManagement.ReadWrite.All`
+- `Group.ReadWrite.All`
+- `GroupMember.Read.All`
+- `User.Read.All`
+
+When you enable `device-attribute-core`, the grant script also adds:
+
+- `Device.Read.All`
+
+When `IGA_PIM_GROUP_CONFIG_JSON` contains a configuration, the grant script also adds `PrivilegedAccess.ReadWrite.AzureADGroup`. PIM for Groups additionally depends on tenant licensing, API availability, and the caller's effective authorization. Those limitations are recorded as capability results and do not abort unrelated reconciliation.
+
+Use the provided script after deployment if you want to grant them from your workstation:
+
+```powershell
+pwsh .\scripts\grant-graph-permissions.ps1 -ManagedIdentityPrincipalId <principal-id>
+```
+
+If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook will attempt that step automatically during `azd up`. The grant step now resolves the selected profiles and solutions first, so optional device permissions are only requested when those solutions are enabled.
+
+## Workload identities
+
+| Identity | Responsibility | Boundary |
+| --- | --- | --- |
+| Function user-assigned managed identity | Microsoft Graph reconciliation | Receives only the application roles resolved for enabled solutions |
+| Logic App user-assigned managed identity | Calls the reconcile endpoint | Accepted only when its client and principal IDs match Function authorization |
+| Current azd/Azure CLI principal | Deployment and optional post-deploy invocation | Included only when `IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER=true` |
+
+The default Function audience is Azure Resource Manager for ARM-native managed-identity and Azure CLI token acquisition. Tenants with an application-registration lifecycle should replace it with a dedicated API application and app role as documented in [solutions](solutions.md#policy-and-logic-app-scaffolds).
+
+## Security boundaries
+
+- No Function host key is retrieved or retained as an authorization fallback.
+- Tokens, request bodies, member IDs, raw Graph payloads, and provider error text are excluded from health telemetry.
+- Bootstrap identities must resolve to enabled member users; guest, disabled, ambiguous, or missing identities are skipped and reported.
+- Matching names are not ownership. Unmanaged collisions fail closed.
+- The vendored Graph authentication module is pinned and integrity-checked.
