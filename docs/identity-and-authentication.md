@@ -2,7 +2,7 @@
 
 ## Administrator authority
 
-The deployment operator needs Azure deployment and role-assignment authority in the selected subscription and tenant authority to grant the selected Graph application permissions. Optional capabilities require effective authority for entitlement management, enterprise application assignments, and PIM for Groups.
+The deployment operator needs Azure deployment and role-assignment authority in the selected subscription. A separate **Global Administrator or Privileged Role Administrator** must grant or assign the selected Microsoft Graph application permissions to the Function identity. Optional capabilities also require the feature operator to have effective authority for entitlement management, enterprise application assignments, and PIM for Groups. These are separate responsibilities.
 
 ## Authentication flow
 
@@ -24,6 +24,8 @@ The managed identity needs Microsoft Graph **application** permissions for the e
 - `Group.ReadWrite.All`
 - `GroupMember.Read.All`
 - `User.Read.All`
+
+These app roles are not granted by Azure RBAC or by the feature-operation roles. The tenant-wide Graph consent/assignment step must be completed by a **Global Administrator or Privileged Role Administrator**. If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook attempts the step with the current Graph context; if it is disabled, use the staged procedure in [operations](operations.md#staged-plan-only-deployment) before enabling reconciliation.
 
 When you enable `device-attribute-core`, the grant script also adds:
 

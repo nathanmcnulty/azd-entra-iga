@@ -11,7 +11,7 @@ azd env set IGA_AUTO_GRANT_GRAPH_PERMISSIONS false
 azd up
 ```
 
-After reviewing the Azure outputs, explicitly grant the selected Graph roles:
+After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
 
 ```powershell
 $principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
@@ -36,7 +36,7 @@ This starter is designed so `azd up` can be the normal update path:
 
 1. Bicep updates Azure resources idempotently.
 2. The Function App deployment updates the reconciliation code and bundled config.
-3. The post-provision hook waits for Azure RBAC propagation and can grant missing Graph app roles.
+3. The post-provision hook waits for Azure RBAC propagation and can grant missing Graph app roles when its current Graph context has the required consent and authority.
 4. The post-deploy hook triggers reconciliation only after the Function code is available.
 5. The HTTP reconcile function also supports `planOnly=true` for dry-run style reporting.
 

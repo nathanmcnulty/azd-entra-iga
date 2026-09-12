@@ -22,7 +22,7 @@ Install:
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
 - PowerShell 7
 
-Use an administrator who can deploy Azure resources and role assignments, grant the Microsoft Graph application permissions required by the selected solutions, and administer the affected Entra groups, enterprise applications, entitlement-management objects, and optional PIM for Groups configuration.
+Use an Azure deployment operator who can deploy resources and role assignments, plus a feature operator who can administer the affected Entra groups, enterprise applications, entitlement-management objects, and optional PIM for Groups configuration. Some environments already have the required Microsoft Graph permissions consented and assigned. If Graph consent has not been completed previously, the deployment may require a **Global Administrator or Privileged Role Administrator**. Review [identity and authentication](docs/identity-and-authentication.md) for the exact permissions and role boundaries.
 
 The deployment reuses the selected Azure CLI session and normal operating-system broker or browser authentication. Device-code authentication is not required or supported by this deployment guidance.
 
@@ -58,7 +58,7 @@ Azure includes a Flex Consumption Function App, storage, Log Analytics, Applicat
 | Choice | Default | Administrator impact |
 | --- | --- | --- |
 | Profile | `starter-core` | Selects two dynamic user attributes and three restricted admin-tool packages |
-| Graph permission auto-grant | Disabled | An authorized administrator must grant the managed identity’s selected application permissions |
+| Graph permission auto-grant | Disabled | Existing Graph consent and assignments are reused; if they are not already present, the first run may require a **Global Administrator or Privileged Role Administrator** |
 | Post-deploy reconcile | Enabled | Invokes tenant reconciliation after Function deployment |
 | Secure-app bootstrap users | Empty | No user is added unless explicitly supplied |
 | Access-package policies | Empty | Policy templates remain inert until configured |
@@ -72,7 +72,7 @@ See [configuration](docs/configuration.md) and [solutions](docs/solutions.md) be
 ## Verify the deployment
 
 1. Inspect `azd env get-values` and confirm the tenant, subscription, Function name, managed identity, selected profiles, and reconcile behavior.
-2. Grant only the permissions resolved for the enabled profile when auto-grant was not approved:
+2. If the required Graph permissions are not already consented and assigned, have a **Global Administrator or Privileged Role Administrator** complete that setup when auto-grant was not approved:
 
    ```powershell
    $principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
