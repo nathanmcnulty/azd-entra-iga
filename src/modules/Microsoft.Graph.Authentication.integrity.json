@@ -270,6 +270,11 @@
       "size": 154362
     },
     {
+      "path": "2.38.0/Microsoft.Graph.Authentication.format.ps1xml",
+      "sha256": "30050235270ec8b73d9387916fa896afce1d638e0951fcf357750839a1cd6d7f",
+      "size": 20981
+    },
+    {
       "path": "2.38.0/Microsoft.Graph.Authentication.psd1",
       "sha256": "1e1fefa5f35bbb09bf1129d81c525192fd420d6b6cba63fb89b32847bad56bba",
       "size": 19615

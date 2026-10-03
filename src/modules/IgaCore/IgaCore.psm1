@@ -4,6 +4,8 @@ $script:IgaContext = $null
 $script:GraphConnected = $false
 $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
+$script:IgaReconciliationLock = $null
+. (Join-Path $PSScriptRoot 'IgaLease.ps1')
 
 function Read-IgaJsonFile {
     param(
@@ -918,6 +920,7 @@ function Connect-IgaGraph {
     }
 
     Import-Module $graphModuleManifest.FullName -Force
+    Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 | Out-Null
 
     if (-not [string]::IsNullOrWhiteSpace($env:IGA_MANAGED_IDENTITY_CLIENT_ID)) {
         Connect-MgGraph -Identity -ClientId $env:IGA_MANAGED_IDENTITY_CLIENT_ID -NoWelcome | Out-Null
@@ -946,12 +949,14 @@ function Invoke-IgaGraphRequest {
     $maxAttempts = 5
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        Assert-IgaReconciliationLock -RequireLock:($Method.ToUpperInvariant() -in @('POST', 'PATCH', 'PUT', 'DELETE'))
         try {
             if ($PSBoundParameters.ContainsKey('Body')) {
-                return Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject
+                $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject
             }
-
-            return Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject
+            else { $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject }
+            Assert-IgaReconciliationLock
+            return $result
         }
         catch {
             $statusCode = $null
@@ -984,7 +989,13 @@ function Invoke-IgaGraphRequest {
             }
 
             Add-IgaWarning -Code 'graph-retry' -Target $Uri -Message "Retrying Graph request after transient failure (status $statusCode, attempt $attempt of $maxAttempts)."
-            Start-Sleep -Seconds $retryDelaySeconds
+            if ($retryDelaySeconds -gt 300) { throw 'Graph retry delay exceeds the bounded reconciliation retry window.' }
+            while ($retryDelaySeconds -gt 0) {
+                Assert-IgaReconciliationLock
+                $slice = [math]::Min(10, $retryDelaySeconds)
+                Start-Sleep -Seconds $slice
+                $retryDelaySeconds -= $slice
+            }
         }
     }
 }
@@ -1334,10 +1345,13 @@ function Invoke-IgaStorageRequest {
     }
 
     try {
-        if ($PSBoundParameters.ContainsKey('Body')) {
-            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8'
+        if ($Method -eq 'PUT' -and ($ContainerName -eq $script:IgaContext.foundation.stateContainerName -or $BlobName -in @('latest.json', 'pending-approval.json'))) {
+            Assert-IgaReconciliationLock -RequireLock
         }
-        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers
+        if ($PSBoundParameters.ContainsKey('Body')) {
+            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+        }
+        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -TimeoutSec 20
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
@@ -1373,7 +1387,7 @@ function Enter-IgaReconciliationLock {
     }
     try {
         try {
-            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' | Out-Null
+            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
         }
         catch {
             $createStatusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
@@ -1386,11 +1400,13 @@ function Enter-IgaReconciliationLock {
             'x-ms-version' = '2023-11-03'
             'x-ms-date' = (Get-Date).ToUniversalTime().ToString('R')
             'x-ms-lease-action' = 'acquire'
-            'x-ms-lease-duration' = '-1'
+            'x-ms-lease-duration' = '60'
             'x-ms-proposed-lease-id' = $proposedLeaseId
         }
-        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) | Out-Null
-        return @{ mode = $mode; uri = $blobUri; leaseId = $proposedLeaseId }
+        $acquiredAt = [Environment]::TickCount64
+        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+        $renewal = Start-IgaLeaseRenewal -Uri $blobUri -LeaseId $proposedLeaseId -AcquiredAt $acquiredAt
+        return @{ mode = $mode; uri = $blobUri; leaseId = $proposedLeaseId; renewal = $renewal }
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
@@ -1408,6 +1424,7 @@ function Exit-IgaReconciliationLock {
     }
     [string]$lockUri = $Lock.uri
     [string]$leaseId = $Lock.leaseId
+    Stop-IgaLeaseRenewal -Renewal $Lock.renewal
     $headers = @{
         Authorization = "Bearer $(Get-IgaStorageAccessToken)"
         'x-ms-version' = '2023-11-03'
@@ -1415,7 +1432,13 @@ function Exit-IgaReconciliationLock {
         'x-ms-lease-action' = 'release'
         'x-ms-lease-id' = $leaseId
     }
-    Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) | Out-Null
+    try {
+        Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+    }
+    catch {
+        if ((Get-IgaExceptionStatusCode -ErrorRecord $_) -notin @(409, 412)) { throw }
+        # An expired/lost lease must never release the replacement owner's lease.
+    }
 }
 
 function Read-IgaPersistedJson {
@@ -1452,6 +1475,9 @@ function Write-IgaPersistedJson {
         [object]$Value
     )
 
+    if ($ContainerName -eq $script:IgaContext.foundation.stateContainerName -or $BlobName -in @('latest.json', 'pending-approval.json')) {
+        Assert-IgaReconciliationLock -RequireLock
+    }
     $json = $Value | ConvertTo-Json -Depth 100
     Invoke-IgaStorageRequest -Method PUT -ContainerName $ContainerName -BlobName $BlobName -Body $json | Out-Null
 }
@@ -3136,6 +3162,7 @@ function Invoke-IgaReconciliation {
     $reconciliationLock = $null
     try {
         $reconciliationLock = Enter-IgaReconciliationLock
+        $script:IgaReconciliationLock = $reconciliationLock
         if ($null -eq $reconciliationLock) {
             $script:IgaContext.report.status = 'skipped-concurrent-run'
             Add-IgaWarning -Code 'reconciliation-lock-held' -Message 'Another reconciliation run is already active. This run was skipped.'
@@ -3180,7 +3207,7 @@ function Invoke-IgaReconciliation {
                 }
             }
             catch {
-                if ($_.Exception.Data['IgaImpactBlocked']) { throw }
+                if ($_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
                 Write-Error -ErrorRecord $_ -ErrorAction Continue
             }
@@ -3199,11 +3226,22 @@ function Invoke-IgaReconciliation {
             if ($null -ne $reconciliationLock) {
                 Complete-IgaReportHealth -Report $script:IgaContext.report
                 Write-IgaHealthTelemetry -Report $script:IgaContext.report
-                Save-IgaRunReport -Report $script:IgaContext.report
+                try {
+                    Assert-IgaReconciliationLock
+                    Save-IgaRunReport -Report $script:IgaContext.report
+                }
+                catch {
+                    if (-not $_.Exception.Data['IgaLeaseLost']) { throw }
+                    $script:IgaContext.report.status = 'failed'
+                    Add-IgaError -Code 'reconciliation-lease-lost' -Message 'Lease renewal was lost; the run stopped without replacing shared state or the latest report.'
+                    Write-IgaHealthTelemetry -Report $script:IgaContext.report
+                    Save-IgaLockObservation -Report $script:IgaContext.report
+                }
             }
         }
         finally {
             Exit-IgaReconciliationLock -Lock $reconciliationLock
+            $script:IgaReconciliationLock = $null
         }
     }
 

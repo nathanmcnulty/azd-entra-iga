@@ -18,6 +18,7 @@ local.settings.json
 
 # PowerShell
 *.ps1xml
+!src/modules/Microsoft.Graph.Authentication/**/*.ps1xml
 
 # Packaging artifacts
 package-lock.json
