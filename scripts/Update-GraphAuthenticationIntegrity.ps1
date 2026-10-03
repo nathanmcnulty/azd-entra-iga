@@ -37,5 +37,5 @@ $manifest = [ordered]@{
 }
 
 $json = $manifest | ConvertTo-Json -Depth 10
-[System.IO.File]::WriteAllText($ManifestPath, "$json`n", [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText($ManifestPath, ($json.Replace("`r`n", "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
 Write-Host "Wrote integrity manifest for $($files.Count) vendored files to $ManifestPath"

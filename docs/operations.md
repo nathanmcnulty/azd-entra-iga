@@ -69,6 +69,10 @@ The self-building guardrails are meant to keep reruns resilient:
 
 Reruns are idempotent for exact owned objects. A blob lease prevents overlapping writers. State version 1 migrates in memory; plan-only runs do not persist the migration. Unknown future state/config versions fail safely. Do not delete state as a generic recovery step: investigate the durable report and the specific per-solution failure.
 
+Blob reconciliation leases expire after 60 seconds. A separate runspace renews every 20 seconds, including while Graph requests or retry waits block the caller. Graph client calls have a 20-second timeout and no hidden SDK retries; the reconciler checks lease health before every request/retry and shared-state write. A failed renewal or 35 seconds without a confirmed renewal permanently stops further writes for that run. Its failure observation is written separately, preserving the current owner's state and latest report. An already submitted request cannot be withdrawn or rolled back.
+
+After a worker crashes, allow the finite lease to expire and rerun; do not break an active lease. Leases acquired by older releases were infinite and do not become finite during an upgrade. For a retained infinite lease, stop every old Function worker and caller, verify no reconciliation is still executing, and then break only `locks/reconciliation.lock` in the exact deployment's state container using the selected tenant/subscription. Never delete solution state or break a lease while an old worker can still submit Graph requests. Subsequent runs acquire renewable finite leases. Release always uses that run's exact lease ID, so a late exiting worker cannot release a replacement lease.
+
 ## Retirement
 
 Elapsed grace time only creates a candidate. Use the deterministic token from the current report and bind approval to the exact solution, discovered value, object ID, and `tombstone` or `delete` action. A recreated group needs a new approval. Disable post-deploy reconciliation before a controlled final retirement pass.

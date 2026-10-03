@@ -78,7 +78,7 @@ $lease = Invoke-IgaModule $module {
     Set-Item Function:Get-IgaStorageAccessToken { 'token' }
     Set-Item Function:Invoke-WebRequest {
         param($Method, $Uri, $Headers, $Body, $ContentType)
-        $script:webCalls.Add([pscustomobject]@{ uri = $Uri; action = $Headers['x-ms-lease-action']; leaseId = $Headers['x-ms-lease-id'] }) | Out-Null
+        $script:webCalls.Add([pscustomobject]@{ uri = $Uri; action = $Headers['x-ms-lease-action']; leaseId = $Headers['x-ms-lease-id']; duration = $Headers['x-ms-lease-duration'] }) | Out-Null
         [pscustomobject]@{}
     }
     $lock = Enter-IgaReconciliationLock
@@ -87,6 +87,7 @@ $lease = Invoke-IgaModule $module {
 }
 Assert-IgaEqual 'Blob lease acquire mode' $lease.lock.mode 'blob'
 Assert-IgaEqual 'Blob lease acquire action' $lease.calls[1].action 'acquire'
+Assert-IgaEqual 'Blob lease duration is bounded' $lease.calls[1].duration '60'
 Assert-IgaEqual 'Blob lease release action' $lease.calls[2].action 'release'
 Assert-IgaEqual 'Blob lease release identifier' $lease.calls[2].leaseId $lease.lock.leaseId
 
