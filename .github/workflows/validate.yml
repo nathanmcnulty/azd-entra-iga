@@ -21,6 +21,9 @@ jobs:
       - name: Run offline tests
         shell: pwsh
         run: ./tests/IgaCore.Tests.ps1
+      - name: Check timer output redaction
+        shell: pwsh
+        run: ./tests/IgaTimerOutput.Tests.ps1
       - name: Validate repository and vendored integrity
         shell: pwsh
         run: ./scripts/Test-Repository.ps1

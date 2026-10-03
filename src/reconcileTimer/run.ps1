@@ -12,8 +12,7 @@ try {
         Write-Warning 'The scheduled reconciliation ran later than planned.'
     }
 
-    $report = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode maintenance
-    $report | ConvertTo-Json -Depth 12 | Write-Host
+    $null = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode maintenance
 }
 catch {
     Write-Host $_.Exception.ToString()
