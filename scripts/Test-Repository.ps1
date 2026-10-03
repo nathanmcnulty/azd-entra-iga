@@ -75,4 +75,5 @@ if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join
 }
 
 & (Join-Path $PSScriptRoot 'Test-GraphAuthenticationIntegrity.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed native command status.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
