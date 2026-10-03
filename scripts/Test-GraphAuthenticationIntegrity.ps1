@@ -33,8 +33,10 @@ $actualPaths = @(
         $relativePath = $_.FullName.Substring($ModuleRoot.Length + 1).Replace('\', '/')
         $repositoryRelativePath = $_.FullName.Substring($repositoryRoot.Length + 1)
         & git -C $repositoryRoot check-ignore -q -- $repositoryRelativePath
-        if ($LASTEXITCODE -ne 0) {
+        if ($LASTEXITCODE -eq 1) {
             $relativePath
+        } elseif ($LASTEXITCODE -ne 0) {
+            throw "Unable to check Git ignore status for vendored file: $relativePath"
         }
     }
 )
@@ -48,4 +50,7 @@ if ($actualPaths.Count -ne $expectedPaths.Count) {
     throw "Vendored module file count mismatch: expected $($expectedPaths.Count), found $($actualPaths.Count)."
 }
 
+# A non-ignored vendored file makes git check-ignore return 1 by design.
+# Clear that expected native status so a successful PowerShell validation exits 0.
+$global:LASTEXITCODE = 0
 Write-Host "Verified $($actualPaths.Count) Microsoft.Graph.Authentication $($manifest.version) files."

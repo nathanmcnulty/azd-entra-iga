@@ -1,0 +1,2 @@
+# Preserve upstream Microsoft.Graph.Authentication bytes verified by the integrity manifest.
+src/modules/Microsoft.Graph.Authentication/** -text -whitespace

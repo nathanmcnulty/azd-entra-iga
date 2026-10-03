@@ -12,8 +12,7 @@ try {
         Write-Warning 'The scheduled discovery ran later than planned.'
     }
 
-    $report = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode discovery
-    $report | ConvertTo-Json -Depth 12 | Write-Host
+    $null = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode discovery
 }
 catch {
     Write-Host $_.Exception.ToString()
