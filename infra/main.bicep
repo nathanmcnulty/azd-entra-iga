@@ -108,6 +108,10 @@ param igaAutoGrantGraphPermissions string = 'false'
 @description('Whether the post-deploy hook should invoke the HTTP reconcile endpoint after application deployment.')
 param igaRunPostdeployReconcile string = 'true'
 
+@allowed(['true', 'false'])
+@description('Keep all automatic reconciliation entry points inert during a staged pilot.')
+param igaStagedPilotMode string = 'false'
+
 @description('Token audience accepted by Function App authentication and requested by managed callers.')
 param igaFunctionAuthAudience string = environment().resourceManager
 
@@ -329,6 +333,7 @@ module api './app/api.bicep' = {
       IGA_RECONCILE_SCHEDULE: igaReconcileSchedule
       IGA_AUTO_GRANT_GRAPH_PERMISSIONS: igaAutoGrantGraphPermissions
       IGA_RUN_POSTDEPLOY_RECONCILE: igaRunPostdeployReconcile
+      IGA_STAGED_PILOT_MODE: igaStagedPilotMode
       IGA_FUNCTION_AUTH_AUDIENCE: igaFunctionAuthAudience
       IGA_MANAGED_IDENTITY_PRINCIPAL_ID: managedIdentity.outputs.principalId
       IGA_MANAGED_IDENTITY_CLIENT_ID: managedIdentity.outputs.clientId
@@ -353,6 +358,8 @@ module api './app/api.bicep' = {
       IGA_DO_NOT_MANAGE_TAG: igaDoNotManageTag
       DISCOVERY_TIMER_SCHEDULE: igaDiscoverySchedule
       TIMER_SCHEDULE: igaReconcileSchedule
+      'AzureWebJobs.reconcileTimer.Disabled': igaStagedPilotMode
+      'AzureWebJobs.discoveryTimer.Disabled': igaStagedPilotMode
     }
   }
 }
@@ -368,6 +375,7 @@ module logicApps './app/logicapps.bicep' = {
     workflowScenarioIds: igaLogicAppScenarioIds
     callerIdentityResourceId: logicAppIdentity.outputs.resourceId
     functionAudience: igaFunctionAuthAudience
+    stagedPilotMode: igaStagedPilotMode == 'true'
   }
 }
 

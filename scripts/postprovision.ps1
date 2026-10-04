@@ -28,6 +28,11 @@ if (-not [string]::IsNullOrWhiteSpace($env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME))
     }
 }
 
+if ($env:IGA_STAGED_PILOT_MODE -eq 'true') {
+    Write-Host 'Automatic Graph permission grants are disabled in staged-pilot mode.'
+    return
+}
+
 if ($env:IGA_AUTO_GRANT_GRAPH_PERMISSIONS -eq 'true') {
     & "$PSScriptRoot\grant-graph-permissions.ps1" -ManagedIdentityPrincipalId $env:AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
 }

@@ -24,6 +24,9 @@ jobs:
       - name: Check timer output redaction
         shell: pwsh
         run: ./tests/IgaTimerOutput.Tests.ps1
+      - name: Check staged-pilot entry points
+        shell: pwsh
+        run: ./tests/IgaStagedPilot.Tests.ps1
       - name: Check finite lease loss guards
         shell: pwsh
         run: ./tests/IgaLease.Tests.ps1

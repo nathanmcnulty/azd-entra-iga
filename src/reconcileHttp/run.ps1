@@ -35,6 +35,15 @@ try {
         }
     }
 
+    if ($env:IGA_STAGED_PILOT_MODE -eq 'true' -and -not $planOnly) {
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::Conflict
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = '{"error":"Staged-pilot mode permits plan-only reconciliation."}'
+        })
+        return
+    }
+
     $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
     $body = $report | ConvertTo-Json -Depth 20
     $statusCode = if ($report.status -eq 'partial-failure') { [HttpStatusCode]::MultiStatus } else { [HttpStatusCode]::OK }

@@ -4,6 +4,11 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+if ($env:IGA_STAGED_PILOT_MODE -eq 'true') {
+    Write-Host 'Post-deploy reconcile is disabled in staged-pilot mode.'
+    return
+}
+
 if ([string]::IsNullOrWhiteSpace($env:AZURE_RESOURCE_GROUP_NAME) -or [string]::IsNullOrWhiteSpace($env:AZURE_FUNCTION_NAME)) {
     Write-Warning 'Skipping post-deploy reconcile because azd outputs are not available in the current environment.'
     return

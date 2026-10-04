@@ -3,6 +3,11 @@ param($myTimer)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+if ($env:IGA_STAGED_PILOT_MODE -eq 'true') {
+    Write-Host 'Scheduled discovery is disabled in staged-pilot mode.'
+    return
+}
+
 try {
     $moduleRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'modules'
     $modulePath = Join-Path (Join-Path $moduleRoot 'IgaCore') 'IgaCore.psm1'

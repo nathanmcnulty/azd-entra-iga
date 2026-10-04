@@ -5,6 +5,7 @@ param igaNamePrefix string
 param workflowScenarioIds string = 'maintenance-webhook,daily-discovery-reconcile'
 param callerIdentityResourceId string
 param functionAudience string
+param stagedPilotMode bool = false
 
 var workflowScenarios = loadJsonContent('../../src/config/workflow-scenarios.json').scenarios
 var maintenanceScenario = workflowScenarios[0]
@@ -30,7 +31,7 @@ resource maintenanceWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deploy
     }
   }
   properties: {
-    state: 'Enabled'
+    state: stagedPilotMode ? 'Disabled' : 'Enabled'
     definition: maintenanceScenario.definition
     parameters: {
       functionUrl: {
@@ -62,7 +63,7 @@ resource discoveryWorkflow 'Microsoft.Logic/workflows@2019-05-01' = if (deployDa
     }
   }
   properties: {
-    state: 'Enabled'
+    state: stagedPilotMode ? 'Disabled' : 'Enabled'
     definition: discoveryScenario.definition
     parameters: {
       functionUrl: {

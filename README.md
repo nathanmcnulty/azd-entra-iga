@@ -34,7 +34,7 @@ azd init -t nathanmcnulty/azd-entra-iga && azd up
 
 The default `starter-core` profile deploys the Azure automation platform and selects department/job-title groups plus restricted Azure CLI, Azure PowerShell, and Microsoft Graph tooling packages. Graph permission auto-grant is disabled unless you choose otherwise; the default post-deploy hook still attempts reconciliation and reports missing authorization safely.
 
-For a controlled tenant pilot, use the [staged plan-only deployment](docs/operations.md#staged-plan-only-deployment), which prevents post-deploy reconciliation until the Azure infrastructure, permissions, and first plan have been reviewed.
+For a controlled tenant pilot, use the [staged plan-only deployment](docs/operations.md#staged-plan-only-deployment), which disables automatic triggers and permits only plan-only HTTP reconciliation until the Azure infrastructure, permissions, and first plan have been reviewed.
 
 ## What gets deployed
 
