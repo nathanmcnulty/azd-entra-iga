@@ -86,6 +86,9 @@
     "igaRunPostdeployReconcile": {
       "value": "${IGA_RUN_POSTDEPLOY_RECONCILE}"
     },
+    "igaStagedPilotMode": {
+      "value": "${IGA_STAGED_PILOT_MODE=false}"
+    },
     "igaFunctionAuthAudience": {
       "value": "${IGA_FUNCTION_AUTH_AUDIENCE=https://management.azure.com/}"
     },

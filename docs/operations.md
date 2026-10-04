@@ -6,10 +6,13 @@ To separate Azure deployment from tenant reconciliation:
 
 ```powershell
 azd init -t nathanmcnulty/azd-entra-iga
+azd env set IGA_STAGED_PILOT_MODE true
 azd env set IGA_RUN_POSTDEPLOY_RECONCILE false
 azd env set IGA_AUTO_GRANT_GRAPH_PERMISSIONS false
 azd up
 ```
+
+Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP requests unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
 
 After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
 
@@ -79,7 +82,7 @@ Elapsed grace time only creates a candidate. Use the deterministic token from th
 
 ## Cleanup
 
-1. Set `IGA_RUN_POSTDEPLOY_RECONCILE=false` so a later deployment cannot trigger reconciliation.
+1. Set `IGA_STAGED_PILOT_MODE=true` and `IGA_RUN_POSTDEPLOY_RECONCILE=false` before a later deployment, then verify no prior workflow or Function run remains in progress.
 2. Produce and retain a final plan-only report.
 3. Apply only report-issued retirement approvals for tenant objects that should be retired.
 4. Resolve the exact resource group and Function, then stop the Function so its timers and authenticated workflows cannot begin another reconciliation:
