@@ -16,6 +16,8 @@ On Linux Flex Consumption, PowerShell managed dependencies are not supported for
 
 The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
 
+This runtime dependency is distinct from the optional `graph-delegated-authentication` component in `azd-reference`. That component coordinates an operator-selected delegated Graph session; it is not vendored or used here. The current permission-grant script imports the pinned SDK, obtains a Microsoft Graph token from the selected Azure CLI session, and passes that token to `Connect-MgGraph`. Replacing that route requires an explicit trusted tenant, expected administrator account, delegated scope set, harmless read-only probe, interaction policy, and inherited-context replacement policy. No component lock or unused coordinator code is added before those choices are reviewed.
+
 The managed identity needs Microsoft Graph **application** permissions for the enabled solutions:
 
 - `Application.ReadWrite.All`
@@ -25,7 +27,7 @@ The managed identity needs Microsoft Graph **application** permissions for the e
 - `GroupMember.Read.All`
 - `User.Read.All`
 
-These app roles are not granted by Azure RBAC or by the feature-operation roles. The tenant-wide Graph consent/assignment step must be completed by a **Global Administrator or Privileged Role Administrator**. If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook attempts the step with the current Graph context; if it is disabled, use the staged procedure in [operations](operations.md#staged-plan-only-deployment) before enabling reconciliation.
+These app roles are not granted by Azure RBAC or by the feature-operation roles. The tenant-wide Graph consent/assignment step must be completed by a **Global Administrator or Privileged Role Administrator**. If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook attempts the step with a Microsoft Graph token obtained from the selected Azure CLI session; if it is disabled, use the staged procedure in [operations](operations.md#staged-plan-only-deployment) before enabling reconciliation.
 
 When you enable `device-attribute-core`, the grant script also adds:
 
