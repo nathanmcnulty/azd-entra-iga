@@ -12,13 +12,15 @@ az bicep build --file .\infra\main.bicep --stdout | Out-Null
 
 `Test-Repository.ps1` also parses PowerShell and JSON, verifies config references and private helper scope, rejects tracked generated output, compares runtime solution selection with permission-grant selection, and verifies the vendored module integrity manifest. GitHub Actions runs the same checks on pull requests.
 
-When updating the vendored authentication module, review the upstream release and license first, then run:
+When updating the vendored `Microsoft.Graph.Authentication` SDK, review the upstream release and license first, then run:
 
 ```powershell
 pwsh .\scripts\Update-VendoredGraphAuthentication.ps1 -Version <version>
 ```
 
 Commit the updated module files, provenance version, and regenerated integrity manifest together. The Function deployment excludes tests and repository documentation through `.funcignore`, while retaining only the application modules and config required at runtime.
+
+This updater does not install or update the optional `azd-reference` delegated-session coordinator. That component has separate source ownership and would require its own immutable component lock, consumer adapter, and offline tenant, environment, account, scope, and probe tests before use.
 
 To enable only specific solutions:
 

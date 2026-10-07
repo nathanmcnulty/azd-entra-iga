@@ -166,7 +166,7 @@ Open report captured 2026-10-03 during execution reconciliation. Another code-qu
 
 Review IGA-006 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
-## IGA-004: Reconcile unlocked delegated-Graph vendoring with canonical lock adoption
+## IGA-004: Distinguish Graph SDK vendoring from optional delegated-session coordination
 
 - **Kind:** discovery
 - **Priority:** P1
@@ -178,20 +178,22 @@ Review IGA-006 against the current repository state. Its status or authorization
 
 **Problem:**
 
-The repository contains vendored-Graph update tooling without a root component lock, so formal adoption is not yet established.
+The repository integrity-locks the upstream Microsoft.Graph.Authentication 2.38.0 SDK for Function runtime and bootstrap use. It does not vendor or use the separate graph-delegated-authentication coordinator, so adding an unused component lock would misstate adoption without resolving the current authentication route.
 
 **Scope:**
 
-- scripts/
-- azd-components.lock.json &lpar;new if absent&rpar;
-- azd-permissions.json
+- scripts/grant-graph-permissions.ps1
+- src/modules/Microsoft.Graph.Authentication&ast; &lpar;evidence only; preserve exact runtime bytes&rpar;
+- azd-components.lock.json &lpar;only after functional coordinator adoption is selected&rpar;
+- azd-permissions.json &lpar;only with reviewed delegated scopes&rpar;
 - docs/
 
 **Acceptance:**
 
-- Compare existing vendored coordinator bytes with graph-delegated-authentication 0.1.1 and document drift.
-- Only compatible delegated bootstrap behavior is eligible; app-only reconciliation remains solution-owned.
-- If adoption is selected, record exact immutable source/hash ownership and run tenant/audience/scope mismatch fixtures; no new consent is inferred.
+- Keep the 58-file Microsoft.Graph.Authentication 2.38.0 runtime inventory and its solution-owned provenance separate from the optional two-file graph-delegated-authentication 0.1.1 coordinator.
+- Before coordinator adoption, define a trusted tenant source, expected administrator account, exact delegated scopes, harmless read-only Graph probe, interaction policy, and inherited-context replacement policy.
+- If functional adoption is selected, add the exact immutable component lock and consumer adapter together, then run offline tenant, environment, account, scope, and probe mismatch fixtures before any authentication or consent.
+- Preserve app-only Function reconciliation, current grant selection, staged-pilot defaults, and the existing SDK updater and integrity contract. No metadata or component lock infers consent or permission approval.
 
 **Validation:**
 
@@ -215,7 +217,9 @@ The repository contains vendored-Graph update tooling without a root component l
 
 **Evidence:**
 
-- Merged PR &num;15 restores the exact omitted Microsoft.Graph.Authentication.format.ps1xml file, updates its integrity inventory and checks module import. That repairs issue &num;14 without adopting the broader canonical component lock requested by this item, so the remaining lock decision stays proposed.
+- At main 7799e494d5138bbaf9a4796e21406afa37c88140, all 58 tracked Microsoft.Graph.Authentication 2.38.0 runtime files match the solution-owned integrity manifest by path, byte length, and SHA-256. Merged PR &num;15 restored the required format file and clean-checkout import proof.
+- The repository has no azd-components.lock.json and no scripts/vendor/Azd.GraphAuthentication targets. Canonical graph-delegated-authentication 0.1.1 remains byte-identical at immutable revision bc2cf2aad4ff5ebadabe8fd0f0efcf71d94d0e0f &lpar;PowerShell manifest SHA-256 624c237687850a27d748c0af46ed09f289ebf3a5ef18c72761f5a9162c41f696; module SHA-256 f727f0680a6f11be057d5a0993c6fec9917d7de8870685427a5ec8ca4d739b5e&rpar;, but it is not adopted here.
+- The current grant script imports the pinned SDK, obtains a Graph token through Azure CLI, and calls Connect-MgGraph -AccessToken. It has no explicit tenant, expected-account, delegated-scope, probe, interaction, or context-replacement contract, so functional coordinator adoption remains a product and security decision.
 
 **Review and authorization note:**
 
