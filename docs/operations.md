@@ -106,3 +106,20 @@ Elapsed grace time only creates a candidate. Use the deterministic token from th
    ```
 
 Azure teardown removes the Function, managed identities, Logic Apps, storage/state/reports, monitoring, and other ARM resources. It does not revoke or remove tenant configuration already reconciled: Entra groups, group memberships, extension-attribute bridge values, enterprise service principals, assignment-required settings, app assignments, access-package catalog/resources/packages/policies, or PIM for Groups configuration. Review those exact objects before any manual cleanup. A matching display name is not sufficient evidence of ownership.
+
+### Controlled failure diagnostics
+
+Timer entrypoints fail with fixed `iga_reconciletimer_failed` or
+`iga_discoverytimer_failed` codes. HTTP failures retain status 500 and the
+`reconciliation_failed` response with an opaque error ID; controlled failure
+logs omit provider messages and nested exceptions. Per-solution partial failures
+log `solution_reconciliation_failed` and retain their original report status.
+Successful HTTP responses, detailed durable reports, exact retirement approvals,
+ownership checks and lease behavior remain unchanged. Those full reports can
+contain identity information and require restricted access; this change does not
+make them safe to forward as notifications or publish in logs.
+
+This is partial IGA-003 privacy work. Optional normalized envelopes, bounded
+operator summaries and plan-versus-applied attribution remain proposed. Offline
+entrypoint fixtures prove the controlled code paths, not Azure Functions host
+redaction, alert ingestion or recipient delivery.

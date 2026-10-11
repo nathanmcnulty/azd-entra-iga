@@ -329,7 +329,7 @@ Reports contain useful authorization, membership-change and retirement decisions
 
 **Evidence:**
 
-- _none_
+- Partial privacy improvement&colon; controlled HTTP failure responses/logs and timer terminal exceptions use fixed safe codes, including module-import and nested-provider failures. Per-solution partial-failure logging is sanitized; successful HTTP full reports, detailed durable reports, original statuses, ownership, leases and exact approvals remain unchanged. PowerShell 7.6.6 actual entrypoint fixtures&colon; 41 assertions; registered validator and all four existing offline scripts plus exact Bicep compilation pass. This does not close optional envelopes, bounded summaries or plan/applied attribution; IGA-003 remains proposed. Fixtures do not prove Azure Functions host-level redaction or alert/recipient delivery.
 
 **Review and authorization note:**
 

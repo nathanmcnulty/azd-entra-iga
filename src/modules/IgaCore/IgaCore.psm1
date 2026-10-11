@@ -3209,7 +3209,7 @@ function Invoke-IgaReconciliation {
             catch {
                 if ($_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
-                Write-Error -ErrorRecord $_ -ErrorAction Continue
+                Write-Error 'solution_reconciliation_failed' -ErrorAction Continue
             }
         }
 

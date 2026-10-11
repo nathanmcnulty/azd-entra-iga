@@ -58,9 +58,14 @@ try {
 }
 catch {
     $errorId = [guid]::NewGuid().ToString('N')
-    $errorBody = New-IgaSanitizedErrorResponse -ErrorId $errorId | ConvertTo-Json -Depth 20
+    # Keep the failure response available even if module import itself failed.
+    $errorBody = [ordered]@{
+        error = 'reconciliation_failed'
+        errorId = $errorId
+        message = 'The reconciliation request failed. Review Function logs using the errorId.'
+    } | ConvertTo-Json -Depth 20
 
-    Write-Error "Reconciliation errorId=$errorId`: $($_.Exception.ToString())" -ErrorAction Continue
+    Write-Error "reconciliation_failed errorId=$errorId" -ErrorAction Continue
 
     Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
         StatusCode = [HttpStatusCode]::InternalServerError
