@@ -20,6 +20,5 @@ try {
     $null = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode maintenance
 }
 catch {
-    Write-Host $_.Exception.ToString()
-    throw
+    throw [System.InvalidOperationException]::new('iga_reconciletimer_failed')
 }

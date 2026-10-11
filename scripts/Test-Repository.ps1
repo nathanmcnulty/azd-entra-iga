@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 [CmdletBinding()]
 param()
 
@@ -76,4 +77,6 @@ if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join
 
 & (Join-Path $PSScriptRoot 'Test-GraphAuthenticationIntegrity.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed native command status.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFailurePrivacy.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."

@@ -20,6 +20,5 @@ try {
     $null = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode discovery
 }
 catch {
-    Write-Host $_.Exception.ToString()
-    throw
+    throw [System.InvalidOperationException]::new('iga_discoverytimer_failed')
 }
