@@ -17,7 +17,12 @@ try {
         Write-Warning 'The scheduled discovery ran later than planned.'
     }
 
-    $null = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode discovery
+    $report = Invoke-IgaReconciliation -PlanOnly:$false -ExecutionMode discovery
+    if ($env:IGA_OPERATOR_SUMMARY_TELEMETRY_ENABLED -eq 'true') {
+        Import-Module (Join-Path (Join-Path $moduleRoot 'IgaOperatorSummary') 'IgaOperatorSummary.psm1') -Force
+        $summaryJson = New-IgaOperatorSummary -Report $report | ConvertTo-Json -Compress -Depth 20
+        Write-Information "IgaOperatorSummary $summaryJson" -InformationAction Continue
+    }
 }
 catch {
     throw [System.InvalidOperationException]::new('iga_discoverytimer_failed')

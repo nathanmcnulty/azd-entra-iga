@@ -5,6 +5,32 @@ param($Request, $TriggerMetadata)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Get-IgaRequestField {
+    param([Parameter(Mandatory)][object]$Payload, [Parameter(Mandatory)][string]$Name)
+
+    $found = $false
+    $value = $null
+    $ambiguous = $false
+    if ($Payload -is [System.Collections.IDictionary]) {
+        foreach ($entry in $Payload.GetEnumerator()) {
+            if (-not [string]::Equals([string]$entry.Key, $Name, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($found) { $ambiguous = $true; break }
+            $found = $true
+            $value = $entry.Value
+        }
+    }
+    else {
+        foreach ($property in $Payload.PSObject.Properties) {
+            if (-not [string]::Equals($property.Name, $Name, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($found) { $ambiguous = $true; break }
+            $found = $true
+            $value = $property.Value
+        }
+    }
+
+    [pscustomobject]@{ present=$found; ambiguous=$ambiguous; value=$value }
+}
+
 try {
     $moduleRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'modules'
     $modulePath = Join-Path (Join-Path $moduleRoot 'IgaCore') 'IgaCore.psm1'
@@ -12,27 +38,106 @@ try {
     Import-Module $modulePath -Force
     Import-Module $httpModulePath -Force
 
-    $payload = ConvertFrom-IgaRequestBody -Body $Request.Body
-    if ($null -eq $payload -and $Request.PSObject.Properties.Name -contains 'RawBody') {
-        $payload = ConvertFrom-IgaRequestBody -Body $Request.RawBody
+    try {
+        $payload = ConvertFrom-IgaRequestBody -Body $Request.Body
+        if ($null -eq $payload -and $Request.PSObject.Properties.Name -contains 'RawBody') {
+            $payload = ConvertFrom-IgaRequestBody -Body $Request.RawBody
+        }
+    }
+    catch {
+        if ($_.Exception -isnot [System.FormatException] -or $_.Exception.Message -cne 'invalid_request_body') { throw }
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::BadRequest
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = '{"error":"invalid_request_body"}'
+        })
+        return
     }
 
     $planOnly = $false
     $solutionIds = @()
     $executionMode = 'reconcile'
+    $operatorSummary = $false
+    $notificationContract = $false
 
     if ($null -ne $payload) {
-        if ($null -ne $payload.PSObject.Properties['planOnly']) {
-            $planOnly = [bool]$payload.planOnly
+        $requestFields = @{}
+        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract', 'solutionIds', 'executionMode')) {
+            $requestFields[$fieldName] = Get-IgaRequestField -Payload $payload -Name $fieldName
+            if ($requestFields[$fieldName].ambiguous) {
+                Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Body = '{"error":"invalid_request_body"}'
+                })
+                return
+            }
         }
 
-        if ($null -ne $payload.PSObject.Properties['solutionIds'] -and $null -ne $payload.solutionIds) {
-            $solutionIds = @($payload.solutionIds)
+        $booleanValues = @{}
+        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract')) {
+            if (-not $requestFields[$fieldName].present) { continue }
+            $fieldValue = $requestFields[$fieldName].value
+            if ($fieldValue -isnot [bool]) {
+                Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Body = '{"error":"invalid_boolean_request_field"}'
+                })
+                return
+            }
+            $booleanValues[$fieldName] = [bool]$fieldValue
+        }
+        if ($booleanValues.ContainsKey('planOnly')) { $planOnly = $booleanValues.planOnly }
+        if ($booleanValues.ContainsKey('operatorSummary')) { $operatorSummary = $booleanValues.operatorSummary }
+        if ($booleanValues.ContainsKey('notificationContract')) { $notificationContract = $booleanValues.notificationContract }
+
+        if ($requestFields.solutionIds.present -and $null -ne $requestFields.solutionIds.value) {
+            $solutionIds = @($requestFields.solutionIds.value)
         }
 
-        if ($null -ne $payload.PSObject.Properties['executionMode'] -and -not [string]::IsNullOrWhiteSpace([string]$payload.executionMode)) {
-            $executionMode = [string]$payload.executionMode
+        if ($requestFields.executionMode.present) {
+            $executionModeValue = $requestFields.executionMode.value
+            if ($executionModeValue -isnot [string] -or $executionModeValue -notin @('reconcile', 'discovery', 'maintenance')) {
+                Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Body = '{"error":"invalid_execution_mode"}'
+                })
+                return
+            }
+            $executionMode = $executionModeValue
         }
+    }
+
+    if ($notificationContract) {
+        if ($env:IGA_OPERATOR_NOTIFICATION_READ_ENABLED -ne 'true') {
+            Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::NotFound
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Body = '{"error":"operator_notification_read_disabled"}'
+            })
+            return
+        }
+
+        $operatorModulePath = Join-Path (Join-Path $moduleRoot 'IgaOperatorSummary') 'IgaOperatorSummary.psm1'
+        Import-Module $operatorModulePath -Force
+        $report = Get-IgaLatestRunReport
+        if ($null -eq $report) {
+            Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::NotFound
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Body = '{"error":"operator_report_not_found"}'
+            })
+            return
+        }
+        $body = New-IgaNotificationEnvelope -Report $report -Source latest-report | ConvertTo-Json -Depth 20
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::OK
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = $body
+        })
+        return
     }
 
     if ($env:IGA_STAGED_PILOT_MODE -eq 'true' -and -not $planOnly) {
@@ -45,7 +150,15 @@ try {
     }
 
     $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
-    $body = $report | ConvertTo-Json -Depth 20
+    if ($operatorSummary) {
+        $operatorModulePath = Join-Path (Join-Path $moduleRoot 'IgaOperatorSummary') 'IgaOperatorSummary.psm1'
+        Import-Module $operatorModulePath -Force
+        $publicReport = New-IgaOperatorSummary -Report $report
+    }
+    else {
+        $publicReport = $report
+    }
+    $body = $publicReport | ConvertTo-Json -Depth 20
     $statusCode = if ($report.status -eq 'partial-failure') { [HttpStatusCode]::MultiStatus } else { [HttpStatusCode]::OK }
 
     Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{

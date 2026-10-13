@@ -284,11 +284,14 @@ Review IGA-002 against the current repository state. Its status or authorization
 
 - **Kind:** feature
 - **Priority:** P2
-- **Status:** proposed
+- **Status:** in-progress
 - **Wave:** 3
 - **Authorization:** local-only
 - **Blocker:** _none_
-- **Claim:** _none_
+- **Claim owner:** /root/iga&lowbar;operator&lowbar;summary&lowbar;repair
+- **Claim worktree:** C&colon;&bsol;azd-reconciliation-20261013&bsol;iga-operator-summary-powershell76
+- **Claim base revision:** `3b951c02c21fa55ddd4fe7bc89f7060b1ff2b5aa`
+- **Claim started:** 10/13/2026 22&colon;24&colon;23
 
 **Problem:**
 
@@ -301,6 +304,8 @@ Reports contain useful authorization, membership-change and retirement decisions
 - docs/
 - azd-components.lock.json
 - azd-permissions.json
+- src/ &lpar;production operator-summary and optional envelope boundaries&rpar;
+- tests/ &lpar;actual handler and domain regressions&rpar;
 
 **Acceptance:**
 

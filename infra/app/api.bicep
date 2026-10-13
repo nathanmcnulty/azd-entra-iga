@@ -65,7 +65,7 @@ module site 'br/public:avm/res/web/site:0.15.1' = {
       }
       runtime: {
         name: 'powershell'
-        version: '7.4'
+        version: '7.6'
       }
     }
     siteConfig: {
