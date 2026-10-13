@@ -114,12 +114,55 @@ Timer entrypoints fail with fixed `iga_reconciletimer_failed` or
 `reconciliation_failed` response with an opaque error ID; controlled failure
 logs omit provider messages and nested exceptions. Per-solution partial failures
 log `solution_reconciliation_failed` and retain their original report status.
-Successful HTTP responses, detailed durable reports, exact retirement approvals,
-ownership checks and lease behavior remain unchanged. Those full reports can
-contain identity information and require restricted access; this change does not
-make them safe to forward as notifications or publish in logs.
+Default successful reconciliation responses, detailed durable reports, exact
+retirement approvals, ownership checks and lease behavior remain unchanged.
+Those full reports can contain identity information and require restricted
+access; this change does not make them safe to forward as notifications or
+publish in logs.
 
-This is partial IGA-003 privacy work. Optional normalized envelopes, bounded
-operator summaries and plan-versus-applied attribution remain proposed. Offline
-entrypoint fixtures prove the controlled code paths, not Azure Functions host
-redaction, alert ingestion or recipient delivery.
+Callers that need a bounded operator view may set `operatorSummary=true` in the
+reconcile request. The response contains status, execution mode, aggregate
+counts, allowlisted warning/error codes, lease conflict, pending-approval, and
+impact-gate signals. Membership operations are represented only as action/count
+pairs; object IDs, user references, provider text, approval tokens, and error
+messages are excluded. `plannedChanges`, `attemptedChanges`,
+`providerAcknowledgedChanges`, and `unknownChanges` are distinct. Provider
+acknowledgement means only that the request returned; it does not prove effective
+membership or downstream delivery.
+
+`notificationContract=true` is a separate read-only request. It never starts
+reconciliation. When `IGA_OPERATOR_NOTIFICATION_READ_ENABLED=true`, it reads the
+already-produced `latest.json` through the Function's existing restricted report
+storage identity and returns an `IgaOperatorNotification` envelope with event
+types `status`, `failure`, `lease-conflict`, or `pending-approval`. The switch is
+off by default and grants no new caller or storage authority. New private reports
+carry an opaque run ID and an internal timestamped-run path containing that ID.
+The historical path is created once (`FileMode.CreateNew` locally and
+`If-None-Match: *` for Blob writes) before `latest.json` advances; collisions fail
+without replacing the existing historical bytes. The reader accepts only a
+terminal, same-persistence-mode report with the fixed run-path shape, then reads
+that bound run copy and verifies the same ID before projection. Request payloads
+cannot select a container, blob, run ID, or approval. This is a source-level
+creation-only contract, not proof of cryptographic immutability or live Azure
+Storage enforcement. When
+`IGA_OPERATOR_SUMMARY_TELEMETRY_ENABLED=true`, timer runs emit the same bounded
+post-run summary for Azure Monitor; this switch is also off by default and sends
+no notification itself. Existing action groups remain the only configured alert
+delivery path.
+
+When present, `planOnly`, `operatorSummary`, and `notificationContract` must be
+JSON Booleans. Strings, numbers, nulls, arrays, and objects receive a fixed HTTP
+400 response before report storage is read or reconciliation is invoked.
+The request body itself must be one JSON object. JSON arrays, scalars, explicit
+`null`, incomplete JSON, invalid JSON, invalid UTF-8, and duplicate critical
+flags are rejected with `invalid_request_body` before either path is selected.
+An absent or empty body retains the existing default reconciliation request for
+compatibility. Function-provided dictionary and `PSCustomObject` bodies are also
+accepted as objects, including generic string/object dictionaries. Recognized
+request fields use ordinal case-insensitive lookup; duplicate case variants are
+ambiguous and receive the same `invalid_request_body` response.
+
+Offline fixtures prove the controlled projection and entrypoint paths, not Azure
+Functions host redaction, alert ingestion, or recipient delivery. Full durable
+reports remain restricted artifacts and continue to carry the authoritative
+ownership and approval records.

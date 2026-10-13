@@ -86,7 +86,7 @@
       "title": "Add optional operator status and failure notification contracts",
       "kind": "feature",
       "priority": "P2",
-      "status": "proposed",
+      "status": "in-progress",
       "wave": 3,
       "problem": "Reports contain useful authorization, membership-change and retirement decisions that need consistent status.",
       "scope": [
@@ -94,7 +94,9 @@
         "infra/",
         "docs/",
         "azd-components.lock.json",
-        "azd-permissions.json"
+        "azd-permissions.json",
+        "src/ (production operator-summary and optional envelope boundaries)",
+        "tests/ (actual handler and domain regressions)"
       ],
       "acceptance": [
         "Bound and redact membership-related reports, separating plan warnings from applied changes.",
@@ -119,7 +121,12 @@
         "Partial privacy improvement: controlled HTTP failure responses/logs and timer terminal exceptions use fixed safe codes, including module-import and nested-provider failures. Per-solution partial-failure logging is sanitized; successful HTTP full reports, detailed durable reports, original statuses, ownership, leases and exact approvals remain unchanged. PowerShell 7.6.6 actual entrypoint fixtures: 41 assertions; registered validator and all four existing offline scripts plus exact Bicep compilation pass. This does not close optional envelopes, bounded summaries or plan/applied attribution; IGA-003 remains proposed. Fixtures do not prove Azure Functions host-level redaction or alert/recipient delivery."
       ],
       "blocker": null,
-      "claim": null
+      "claim": {
+        "owner": "/root/iga_operator_summary_repair",
+        "worktree": "C:\\azd-reconciliation-20261013\\iga-operator-summary-powershell76",
+        "baseRevision": "3b951c02c21fa55ddd4fe7bc89f7060b1ff2b5aa",
+        "startedAt": "2026-10-13T22:24:23.4637472Z"
+      }
     },
     {
       "id": "IGA-004",

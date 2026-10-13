@@ -34,6 +34,8 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
 | `IGA_RUN_POSTDEPLOY_RECONCILE` | When `true`, the post-deploy hook invokes the HTTP reconcile function after code deployment | `true` |
 | `IGA_STAGED_PILOT_MODE` | When `true`, disables both Function timers and Logic Apps, skips automatic Graph grants and post-deploy reconciliation, and allows only plan-only HTTP requests | `false` |
+| `IGA_OPERATOR_NOTIFICATION_READ_ENABLED` | Allow authenticated callers to read a bounded notification projection of the existing latest report; never starts reconciliation | `false` |
+| `IGA_OPERATOR_SUMMARY_TELEMETRY_ENABLED` | Emit a bounded post-run operator summary from timer runs for Azure Monitor queries | `false` |
 | `IGA_FUNCTION_AUTH_AUDIENCE` | Entra token audience used by Logic Apps and Azure CLI postdeploy | Azure Resource Manager |
 | `IGA_FUNCTION_AUTH_REGISTRATION_CLIENT_ID` | Client ID owning the accepted audience; keep aligned with the audience | Azure Resource Manager |
 | `IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER` | Allow the current azd principal, through the Azure CLI public client, to invoke reconciliation | `true` |

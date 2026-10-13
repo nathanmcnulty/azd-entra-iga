@@ -217,12 +217,14 @@ $module = Import-IgaTestModule
 $persisted = Invoke-IgaModule $module {
     $script:IgaContext = @{ foundation = [pscustomobject]@{ reportsContainerName='reports'; retirementGraceDays=14 } }
     $script:writes = [System.Collections.Generic.List[object]]::new()
-    Set-Item Function:Write-IgaPersistedJson { param($ContainerName, $BlobName, $Value) $script:writes.Add([pscustomobject]@{ blob=$BlobName; value=$Value }) | Out-Null }
-    $report = [pscustomobject]@{ lifecycle = [pscustomobject]@{ pendingApproval = @([pscustomobject]@{ solutionId='s'; value='v' }) } }
+    Set-Item Function:Write-IgaPersistedJson { param($ContainerName, $BlobName, $Value, [switch]$CreateOnly) $script:writes.Add([pscustomobject]@{ blob=$BlobName; value=$Value; createOnly=$CreateOnly.IsPresent }) | Out-Null }
+    $report = [pscustomobject]@{ reportId='11111111-1111-1111-1111-111111111111'; lifecycle = [pscustomobject]@{ pendingApproval = @([pscustomobject]@{ solutionId='s'; value='v' }) } }
     Save-IgaRunReport -Report $report
     @($script:writes)
 }
 Assert-IgaEqual 'Durable report writes latest, history, approvals' $persisted.Count 3
+Assert-IgaTrue 'Historical report uses create-only persistence' ($persisted[0].blob -like 'runs/*-11111111-1111-1111-1111-111111111111.json' -and $persisted[0].createOnly)
+Assert-IgaTrue 'Latest report remains mutable' ($persisted[1].blob -eq 'latest.json' -and -not $persisted[1].createOnly)
 Assert-IgaEqual 'Pending approval serialization is an array' @($persisted[2].value.entries).Count 1
 Assert-IgaEqual 'Pending approval preserves solution' $persisted[2].value.entries[0].solutionId 's'
 
@@ -231,8 +233,8 @@ $durableFailure = {
     Invoke-IgaModule $module {
         $script:IgaContext = @{ foundation = [pscustomobject]@{ reportsContainerName='reports'; retirementGraceDays=14 } }
         $script:writeCount = 0
-        Set-Item Function:Write-IgaPersistedJson { $script:writeCount++; if ($script:writeCount -eq 2) { throw 'durable write failed' } }
-        Save-IgaRunReport -Report ([pscustomobject]@{ lifecycle = [pscustomobject]@{ pendingApproval = @() } })
+        Set-Item Function:Write-IgaPersistedJson { param($ContainerName,$BlobName,$Value,[switch]$CreateOnly) $script:writeCount++; if ($script:writeCount -eq 2) { throw 'durable write failed' } }
+        Save-IgaRunReport -Report ([pscustomobject]@{ reportId='22222222-2222-2222-2222-222222222222'; lifecycle = [pscustomobject]@{ pendingApproval = @() } })
     }
 }
 Assert-IgaThrows 'Durable report failure is surfaced' $durableFailure '*durable write failed*'

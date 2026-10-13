@@ -112,6 +112,14 @@ param igaRunPostdeployReconcile string = 'true'
 @description('Keep all automatic reconciliation entry points inert during a staged pilot.')
 param igaStagedPilotMode string = 'false'
 
+@allowed(['true', 'false'])
+@description('Allow authenticated callers to read a bounded notification projection of the already-produced latest report.')
+param igaOperatorNotificationReadEnabled string = 'false'
+
+@allowed(['true', 'false'])
+@description('Emit the bounded operator summary after timer runs for optional Azure Monitor consumption.')
+param igaOperatorSummaryTelemetryEnabled string = 'false'
+
 @description('Token audience accepted by Function App authentication and requested by managed callers.')
 param igaFunctionAuthAudience string = environment().resourceManager
 
@@ -334,6 +342,8 @@ module api './app/api.bicep' = {
       IGA_AUTO_GRANT_GRAPH_PERMISSIONS: igaAutoGrantGraphPermissions
       IGA_RUN_POSTDEPLOY_RECONCILE: igaRunPostdeployReconcile
       IGA_STAGED_PILOT_MODE: igaStagedPilotMode
+      IGA_OPERATOR_NOTIFICATION_READ_ENABLED: igaOperatorNotificationReadEnabled
+      IGA_OPERATOR_SUMMARY_TELEMETRY_ENABLED: igaOperatorSummaryTelemetryEnabled
       IGA_FUNCTION_AUTH_AUDIENCE: igaFunctionAuthAudience
       IGA_MANAGED_IDENTITY_PRINCIPAL_ID: managedIdentity.outputs.principalId
       IGA_MANAGED_IDENTITY_CLIENT_ID: managedIdentity.outputs.clientId

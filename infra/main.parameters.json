@@ -89,6 +89,12 @@
     "igaStagedPilotMode": {
       "value": "${IGA_STAGED_PILOT_MODE=false}"
     },
+    "igaOperatorNotificationReadEnabled": {
+      "value": "${IGA_OPERATOR_NOTIFICATION_READ_ENABLED=false}"
+    },
+    "igaOperatorSummaryTelemetryEnabled": {
+      "value": "${IGA_OPERATOR_SUMMARY_TELEMETRY_ENABLED=false}"
+    },
     "igaFunctionAuthAudience": {
       "value": "${IGA_FUNCTION_AUTH_AUDIENCE=https://management.azure.com/}"
     },

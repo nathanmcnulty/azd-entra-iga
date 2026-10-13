@@ -337,7 +337,7 @@ function Get-IgaPropertyValueByPath {
     $current
 }
 
-function Get-IgaOptionalObjectPropertyValue {
+function Get-IgaObjectPropertyEntry {
     param(
         [Parameter(Mandatory)]
         [object]$InputObject,
@@ -346,20 +346,39 @@ function Get-IgaOptionalObjectPropertyValue {
         [string]$PropertyName
     )
 
+    $found = $false
+    $value = $null
+    $ambiguous = $false
     if ($InputObject -is [System.Collections.IDictionary]) {
-        if ($InputObject.Contains($PropertyName)) {
-            return $InputObject[$PropertyName]
+        foreach ($entry in $InputObject.GetEnumerator()) {
+            if (-not [string]::Equals([string]$entry.Key, $PropertyName, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($found) { $ambiguous = $true; break }
+            $found = $true
+            $value = $entry.Value
         }
-
-        return $null
+    }
+    else {
+        foreach ($property in $InputObject.PSObject.Properties) {
+            if (-not [string]::Equals($property.Name, $PropertyName, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($found) { $ambiguous = $true; break }
+            $found = $true
+            $value = $property.Value
+        }
     }
 
-    $property = $InputObject.PSObject.Properties[$PropertyName]
-    if ($null -eq $property) {
-        return $null
-    }
+    [pscustomobject]@{ present=$found; ambiguous=$ambiguous; value=$value }
+}
 
-    $property.Value
+function Get-IgaOptionalObjectPropertyValue {
+    param(
+        [Parameter(Mandatory)][object]$InputObject,
+        [Parameter(Mandatory)][string]$PropertyName
+    )
+
+    $entry = Get-IgaObjectPropertyEntry -InputObject $InputObject -PropertyName $PropertyName
+    if ($entry.ambiguous) { throw "Object contains ambiguous property '$PropertyName'." }
+    if (-not $entry.present) { return $null }
+    $entry.value
 }
 
 function Get-IgaPersistenceMode {
@@ -612,6 +631,9 @@ function New-IgaReport {
     )
 
     [ordered]@{
+        reportSchemaVersion = 1
+        reportId = [guid]::NewGuid().ToString('D')
+        persistedRunPath = $null
         timestamp = Get-IgaUtcTimestamp
         planOnly = $PlanOnly
         executionMode = $ExecutionMode
@@ -711,6 +733,10 @@ function Complete-IgaReportHealth {
     $migrationCount = @($Report.migrations | ForEach-Object { $_ }).Count
     $approvedRetirementCount = @($Report.lifecycle.approvedActions | ForEach-Object { $_ }).Count
     $membershipChanges = @($operations | Where-Object { $membershipActions -contains [string]$_.action })
+    $plannedMembershipChanges = @($membershipChanges | Where-Object { [string](Get-IgaOptionalObjectPropertyValue -InputObject $_ -PropertyName 'outcome') -eq 'planned' })
+    $attemptedMembershipChanges = @($membershipChanges | Where-Object { [string](Get-IgaOptionalObjectPropertyValue -InputObject $_ -PropertyName 'outcome') -eq 'attempted' })
+    $acknowledgedMembershipChanges = @($membershipChanges | Where-Object { [string](Get-IgaOptionalObjectPropertyValue -InputObject $_ -PropertyName 'outcome') -eq 'provider-acknowledged' })
+    $unknownMembershipChanges = @($membershipChanges | Where-Object { [string](Get-IgaOptionalObjectPropertyValue -InputObject $_ -PropertyName 'outcome') -notin @('planned', 'attempted', 'provider-acknowledged') })
     $largestMembershipChange = 0
     if ($membershipChanges.Count -gt 0) {
         $largestMembershipChange = [int](($membershipChanges | Group-Object -Property target | Sort-Object -Property Count -Descending | Select-Object -First 1).Count)
@@ -737,6 +763,10 @@ function Complete-IgaReportHealth {
         migrationCount = $migrationCount
         approvedRetirementCount = $approvedRetirementCount
         membershipChangeCount = $membershipChanges.Count
+        plannedMembershipChangeCount = $plannedMembershipChanges.Count
+        attemptedMembershipChangeCount = $attemptedMembershipChanges.Count
+        providerAcknowledgedMembershipChangeCount = $acknowledgedMembershipChanges.Count
+        unknownMembershipChangeCount = $unknownMembershipChanges.Count
         largestMembershipChange = $largestMembershipChange
         lockSkipped = $Report.status -eq 'skipped-concurrent-run'
     }
@@ -774,6 +804,31 @@ function Add-IgaOperation {
         target = $Target
         details = $Details
     }) | Out-Null
+}
+
+function Start-IgaMembershipOperation {
+    param(
+        [Parameter(Mandatory)][ValidateSet('add-bootstrap-group-member', 'add-access-package-assignment', 'remove-access-package-assignment')][string]$Action,
+        [Parameter(Mandatory)][string]$Target,
+        [string]$Details = ''
+    )
+
+    [void](Test-IgaMutationAllowed -Action $Action -Target $Target)
+    $operation = [pscustomobject]@{
+        action = $Action
+        target = $Target
+        details = $Details
+        outcome = if (Test-IgaPlanOnly) { 'planned' } else { 'attempted' }
+    }
+    $script:IgaContext.report.operations.Add($operation) | Out-Null
+    $operation
+}
+
+function Complete-IgaMembershipOperation {
+    param([Parameter(Mandatory)][object]$Operation)
+    if ([string]$Operation.outcome -eq 'attempted') {
+        $Operation.outcome = 'provider-acknowledged'
+    }
 }
 
 function Add-IgaWarning {
@@ -1309,7 +1364,9 @@ function Invoke-IgaStorageRequest {
         [string]$BlobName,
 
         [AllowNull()]
-        [string]$Body
+        [string]$Body,
+
+        [switch]$CreateOnly
     )
 
     $mode = Get-IgaPersistenceMode
@@ -1327,7 +1384,15 @@ function Invoke-IgaStorageRequest {
                 if (-not (Test-Path -Path $directory)) {
                     [void](New-Item -ItemType Directory -Path $directory -Force)
                 }
-                Set-Content -Path $path -Value $Body -Encoding UTF8
+                if ($CreateOnly) {
+                    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($Body)
+                    $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                    try { $stream.Write($bytes, 0, $bytes.Length) }
+                    finally { $stream.Dispose() }
+                }
+                else {
+                    Set-Content -Path $path -Value $Body -Encoding UTF8
+                }
                 return $null
             }
             default { throw "Unsupported filesystem persistence method '$Method'." }
@@ -1342,6 +1407,7 @@ function Invoke-IgaStorageRequest {
     }
     if ($Method -eq 'PUT') {
         $headers['x-ms-blob-type'] = 'BlockBlob'
+        if ($CreateOnly) { $headers['If-None-Match'] = '*' }
     }
 
     try {
@@ -1472,14 +1538,16 @@ function Write-IgaPersistedJson {
         [string]$BlobName,
 
         [Parameter(Mandatory)]
-        [object]$Value
+        [object]$Value,
+
+        [switch]$CreateOnly
     )
 
     if ($ContainerName -eq $script:IgaContext.foundation.stateContainerName -or $BlobName -in @('latest.json', 'pending-approval.json')) {
         Assert-IgaReconciliationLock -RequireLock
     }
     $json = $Value | ConvertTo-Json -Depth 100
-    Invoke-IgaStorageRequest -Method PUT -ContainerName $ContainerName -BlobName $BlobName -Body $json | Out-Null
+    Invoke-IgaStorageRequest -Method PUT -ContainerName $ContainerName -BlobName $BlobName -Body $json -CreateOnly:$CreateOnly | Out-Null
 }
 
 function Get-IgaSolutionState {
@@ -1563,8 +1631,18 @@ function Save-IgaRunReport {
     )
 
     $timestampKey = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfffZ')
+    $reportId = [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'reportId')
+    $parsedReportId = [guid]::Empty
+    if (-not [guid]::TryParseExact($reportId, 'D', [ref]$parsedReportId)) {
+        throw 'Run report ID must be a canonical GUID before persistence.'
+    }
+    $persistedRunPath = "runs/$timestampKey-$($parsedReportId.ToString('D')).json"
+    if ($Report -is [System.Collections.IDictionary]) { $Report['persistedRunPath'] = $persistedRunPath }
+    elseif ($null -ne $Report.PSObject.Properties['persistedRunPath']) { $Report.persistedRunPath = $persistedRunPath }
+    else { $Report | Add-Member -NotePropertyName persistedRunPath -NotePropertyValue $persistedRunPath }
+    # Create the ID-bound historical run first. latest.json moves only after that write succeeds.
+    Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.reportsContainerName -BlobName $persistedRunPath -Value $Report -CreateOnly
     Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.reportsContainerName -BlobName 'latest.json' -Value $Report
-    Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.reportsContainerName -BlobName "runs/$timestampKey.json" -Value $Report
     Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.reportsContainerName -BlobName 'pending-approval.json' -Value @{
         generatedAt = Get-IgaUtcTimestamp
         retirementGraceDays = $script:IgaContext.foundation.retirementGraceDays
@@ -1737,12 +1815,13 @@ function Ensure-IgaGroupMembers {
             continue
         }
 
-        Add-IgaOperation -Action 'add-bootstrap-group-member' -Target $Group.displayName -Details $memberId
+        $operation = Start-IgaMembershipOperation -Action 'add-bootstrap-group-member' -Target $Group.displayName -Details $memberId
         if (-not (Test-IgaPlanOnly)) {
             try {
                 Invoke-IgaGraphRequest -Method POST -Uri "/v1.0/groups/$($Group.id)/members/`$ref" -Body @{
                     '@odata.id' = "https://graph.microsoft.com/v1.0/directoryObjects/$memberId"
                 } | Out-Null
+                Complete-IgaMembershipOperation -Operation $operation
             }
             catch {
                 Add-IgaWarning -Code 'bootstrap-identity-unresolved' -Target $Group.displayName -Message 'A configured bootstrap identity could not be added. Review the durable report and Graph permissions.'
@@ -2266,7 +2345,7 @@ function Sync-IgaAccessPackageAssignments {
             continue
         }
 
-        Add-IgaOperation -Action 'add-access-package-assignment' -Target $AccessPackage.displayName -Details $memberId
+        $operation = Start-IgaMembershipOperation -Action 'add-access-package-assignment' -Target $AccessPackage.displayName -Details $memberId
         if (-not (Test-IgaPlanOnly)) {
             Invoke-IgaGraphRequest -Method POST -Uri '/v1.0/identityGovernance/entitlementManagement/assignmentRequests' -Body @{
                 requestType = 'adminAdd'
@@ -2276,6 +2355,7 @@ function Sync-IgaAccessPackageAssignments {
                     accessPackageId = $AccessPackage.id
                 }
             } | Out-Null
+            Complete-IgaMembershipOperation -Operation $operation
         }
     }
 
@@ -2284,7 +2364,7 @@ function Sync-IgaAccessPackageAssignments {
             continue
         }
 
-        Add-IgaOperation -Action 'remove-access-package-assignment' -Target $AccessPackage.displayName -Details $assignment.targetId
+        $operation = Start-IgaMembershipOperation -Action 'remove-access-package-assignment' -Target $AccessPackage.displayName -Details $assignment.targetId
         if (-not (Test-IgaPlanOnly)) {
             Invoke-IgaGraphRequest -Method POST -Uri '/v1.0/identityGovernance/entitlementManagement/assignmentRequests' -Body @{
                 requestType = 'adminRemove'
@@ -2294,6 +2374,7 @@ function Sync-IgaAccessPackageAssignments {
                     accessPackageId = $AccessPackage.id
                 }
             } | Out-Null
+            Complete-IgaMembershipOperation -Operation $operation
         }
     }
 
@@ -3248,4 +3329,68 @@ function Invoke-IgaReconciliation {
     $script:IgaContext.report
 }
 
-Export-ModuleMember -Function Invoke-IgaReconciliation
+function Get-IgaLatestRunReport {
+    [CmdletBinding()]
+    param()
+
+    $foundation = Get-IgaFoundationConfig
+    $previousContext = $script:IgaContext
+    try {
+        # This path reads the already-produced restricted report through the same
+        # storage identity and container used by reconciliation. It acquires no
+        # lease and exposes no write or approval operation.
+        $script:IgaContext = @{ foundation = $foundation }
+        $latest = Read-IgaPersistedJson -ContainerName $foundation.reportsContainerName -BlobName 'latest.json'
+        if ($null -eq $latest) { return $null }
+        Assert-IgaPersistedRunReport -Report $latest -ExpectedPersistenceMode (Get-IgaPersistenceMode)
+        $latestPath = [string](Get-IgaOptionalObjectPropertyValue -InputObject $latest -PropertyName 'persistedRunPath')
+        $bound = Read-IgaPersistedJson -ContainerName $foundation.reportsContainerName -BlobName $latestPath
+        if ($null -eq $bound) { throw 'The latest report references a missing bound run report.' }
+        Assert-IgaPersistedRunReport -Report $bound -ExpectedPersistenceMode (Get-IgaPersistenceMode)
+        if ([string](Get-IgaOptionalObjectPropertyValue -InputObject $bound -PropertyName 'reportId') -cne [string](Get-IgaOptionalObjectPropertyValue -InputObject $latest -PropertyName 'reportId') -or
+            [string](Get-IgaOptionalObjectPropertyValue -InputObject $bound -PropertyName 'persistedRunPath') -cne $latestPath) {
+            throw 'The latest report binding does not match its ID-bound historical run report.'
+        }
+        $bound
+    }
+    finally {
+        $script:IgaContext = $previousContext
+    }
+}
+
+function Assert-IgaPersistedRunReport {
+    param(
+        [Parameter(Mandatory)][object]$Report,
+        [Parameter(Mandatory)][string]$ExpectedPersistenceMode
+    )
+
+    $reportId = [guid]::Empty
+    $completedAt = [datetimeoffset]::MinValue
+    $requiredCollections = @('solutions', 'operations', 'warnings', 'errors')
+    if ([int](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'reportSchemaVersion') -ne 1 -or
+        -not [guid]::TryParseExact([string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'reportId'), 'D', [ref]$reportId) -or
+        [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'status') -notin @('succeeded', 'partial-failure', 'failed', 'skipped-concurrent-run', 'blocked-impact') -or
+        [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'executionMode') -notin @('reconcile', 'discovery', 'maintenance') -or
+        [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'persistenceMode') -cne $ExpectedPersistenceMode -or
+        -not [datetimeoffset]::TryParse([string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'completedAt'), [ref]$completedAt) -or
+        [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'persistedRunPath') -cnotmatch '^runs/[0-9]{8}T[0-9]{9}Z-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$') {
+        throw 'The persisted report failed its required provenance and terminal-shape contract.'
+    }
+    foreach ($name in $requiredCollections) {
+        $propertyEntry = Get-IgaObjectPropertyEntry -InputObject $Report -PropertyName $name
+        if (-not $propertyEntry.present -or $propertyEntry.ambiguous) {
+            throw 'The persisted report failed its required provenance and terminal-shape contract.'
+        }
+    }
+    $lifecycleEntry = Get-IgaObjectPropertyEntry -InputObject $Report -PropertyName 'lifecycle'
+    $impactEntry = Get-IgaObjectPropertyEntry -InputObject $Report -PropertyName 'impact'
+    if (-not $lifecycleEntry.present -or $lifecycleEntry.ambiguous -or -not $impactEntry.present -or $impactEntry.ambiguous) {
+        throw 'The persisted report failed its required provenance and terminal-shape contract.'
+    }
+    $persistedRunPath = [string](Get-IgaOptionalObjectPropertyValue -InputObject $Report -PropertyName 'persistedRunPath')
+    if (-not $persistedRunPath.EndsWith("-$($reportId.ToString('D')).json", [System.StringComparison]::Ordinal)) {
+        throw 'The persisted report path is not bound to its report ID.'
+    }
+}
+
+Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport

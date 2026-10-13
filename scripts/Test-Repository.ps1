@@ -70,7 +70,7 @@ foreach ($nonRuntimeFile in @('Microsoft.Graph.Authentication.PROVENANCE.md', 'M
     }
 }
 $runtimeModuleDirectories = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src\modules') -Directory | Select-Object -ExpandProperty Name | Sort-Object)
-$expectedModuleDirectories = @('IgaCore', 'IgaHttp', 'Microsoft.Graph.Authentication')
+$expectedModuleDirectories = @('IgaCore', 'IgaHttp', 'IgaOperatorSummary', 'Microsoft.Graph.Authentication')
 if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join '|')) {
     throw "Function packaging module directories differ from the required set: $($runtimeModuleDirectories -join ', ')."
 }
@@ -79,4 +79,6 @@ if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join
 if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed native command status.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFailurePrivacy.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorSummary.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Operator summary validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
