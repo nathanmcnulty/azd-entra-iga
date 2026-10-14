@@ -284,14 +284,11 @@ Review IGA-002 against the current repository state. Its status or authorization
 
 - **Kind:** feature
 - **Priority:** P2
-- **Status:** in-progress
+- **Status:** done
 - **Wave:** 3
 - **Authorization:** local-only
 - **Blocker:** _none_
-- **Claim owner:** /root/iga&lowbar;operator&lowbar;summary&lowbar;repair
-- **Claim worktree:** C&colon;&bsol;azd-reconciliation-20261013&bsol;iga-operator-summary-powershell76
-- **Claim base revision:** `3b951c02c21fa55ddd4fe7bc89f7060b1ff2b5aa`
-- **Claim started:** 10/13/2026 22&colon;24&colon;23
+- **Claim:** _none_
 
 **Problem:**
 
@@ -335,6 +332,8 @@ Reports contain useful authorization, membership-change and retirement decisions
 **Evidence:**
 
 - Partial privacy improvement&colon; controlled HTTP failure responses/logs and timer terminal exceptions use fixed safe codes, including module-import and nested-provider failures. Per-solution partial-failure logging is sanitized; successful HTTP full reports, detailed durable reports, original statuses, ownership, leases and exact approvals remain unchanged. PowerShell 7.6.6 actual entrypoint fixtures&colon; 41 assertions; registered validator and all four existing offline scripts plus exact Bicep compilation pass. This does not close optional envelopes, bounded summaries or plan/applied attribution; IGA-003 remains proposed. Fixtures do not prove Azure Functions host-level redaction or alert/recipient delivery.
+- Source acceptance completed in https&colon;//github.com/nathanmcnulty/azd-entra-iga/pull/21, merged as 62343029d6d273ba8ea0f043dfe0590a5fe68e98. Independently reviewed bounded operator and notification projections separate plan warnings, attempted changes, and provider-acknowledged changes; private administrative reports remain restricted. Default-off notification report reads return before reconciliation, and existing native Azure Monitor rules cover failure, lease conflict and pending approval. Optional controls add no permissions and preserve ownership, approval, leases and immutable report history. Relevant canonical components were evaluated; no transport or consent expansion was adopted.
+- Exact-head and published-main validation passed on PowerShell 7.6.6&colon; Core 110, privacy 41 and operator 222 assertions; timer, staged-pilot and finite-lease checks; 58 vendored SDK files; 34 JSON files, 18 solutions and four profiles; hosted Bicep build and compiled FC1/FlexConsumption PowerShell 7.6. Independent request-boundary probes passed 15 additional cases. This done state is local source acceptance only&colon; native hosting, live storage/Graph behavior, effective permissions, Azure Monitor ingestion, action-group or recipient delivery, temporal behavior and lifecycle completion remain unproven.
 
 **Review and authorization note:**
 
