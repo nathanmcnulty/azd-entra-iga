@@ -11,8 +11,11 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
 . (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
 $requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot
-$graphModulePath = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'src') 'modules') 'Microsoft.Graph.Authentication') 'Microsoft.Graph.Authentication.psd1'
-Import-Module $graphModulePath -Force
+$modulesRoot = Join-Path (Join-Path $repoRoot 'src') 'modules'
+$graphIntegrity = Get-Content -LiteralPath (Join-Path $modulesRoot 'Microsoft.Graph.Authentication.integrity.json') -Raw | ConvertFrom-Json
+$graphVersion = [version]$graphIntegrity.version
+$graphModulePath = Join-Path (Join-Path (Join-Path $modulesRoot 'Microsoft.Graph.Authentication') $graphVersion.ToString()) 'Microsoft.Graph.Authentication.psd1'
+Import-Module $graphModulePath -RequiredVersion $graphVersion -Force
 
 $graphAccessToken = az account get-access-token --resource-type ms-graph --query accessToken --output tsv
 if ([string]::IsNullOrWhiteSpace($graphAccessToken)) {
