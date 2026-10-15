@@ -12,6 +12,13 @@ az bicep build --file .\infra\main.bicep --stdout | Out-Null
 
 `Test-Repository.ps1` also parses PowerShell and JSON, verifies config references and private helper scope, rejects tracked generated output, compares runtime solution selection with permission-grant selection, and verifies the vendored module integrity manifest. GitHub Actions runs the same checks on pull requests.
 
+It also runs `IgaGrantModule.Tests.ps1` in clean PowerShell 7.6+ processes. The
+permission-grant entry point imports the exact SDK version recorded in the
+integrity manifest from its versioned repository path. The fixtures stop at a
+stubbed token boundary and reject a missing vendored module despite an ambient
+installation. They do not request tokens, connect to Graph, grant roles, or
+qualify the separate delegated-session coordinator.
+
 The deployed Flex Consumption Function is pinned to PowerShell 7.6. CI compiles
 the complete template and runs `IgaRuntimeTemplate.Tests.ps1` against the emitted
 ARM JSON so the FC1 plan and Function runtime cannot drift apart unnoticed.
