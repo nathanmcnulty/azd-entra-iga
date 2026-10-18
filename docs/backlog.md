@@ -7,7 +7,7 @@
 - **Repository:** nathanmcnulty/azd-entra-iga
 - **Source revision:** `71be963fba698eb4a868be2d03e1751c64925c1b`
 - **Captured:** 2026-10-04
-- **Items:** 8
+- **Items:** 9
 
 ## IGA-001: Reconcile this backlog with current source and active work
 
@@ -341,6 +341,61 @@ A disposable staged native deployment failed because authsettingsV2 was submitte
 **Review and authorization note:**
 
 Review IGA-008 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
+
+## IGA-009: Inventory current permission declarations and detect source drift
+
+- **Kind:** maintenance
+- **Priority:** P1
+- **Status:** done
+- **Wave:** 1
+- **Authorization:** local-only
+- **Blocker:** _none_
+- **Claim:** _none_
+
+**Problem:**
+
+The partial permission manifest inventories no normal workload roles, leaving agents unable to compare declared Graph and Azure RBAC requirements before a selected pilot.
+
+**Scope:**
+
+- azd-permissions.json and pinned canonical schema
+- Offline inventory checker, registered negative controls and source byte policy
+- Current permission-inventory guidance
+
+**Acceptance:**
+
+- Record the current foundation, selected-solution and optional PIM Graph roles plus deployed Azure RBAC principal/phase/scope declarations with exact source hashes.
+- Compare inventory roles to actual resolver results for all profiles/solutions, defaults, empty selection and PIM; reject role, source-hash and schema drift without cloud calls.
+- Keep incomplete operator, API and cleanup coverage explicit; do not change configured roles, runtime, grant behavior or authorization.
+
+**Validation:**
+
+- ./tests/IgaPermissionInventory.Tests.ps1
+- ./scripts/Test-Repository.ps1
+- Verify canonical permission/backlog schemas and generated Markdown, and preserve evidence bytes in a fresh Windows-style checkout.
+
+**Dependencies:**
+
+- IGA-007
+
+**Components:**
+
+- _none_
+
+**Sources:**
+
+- azd-permissions.json
+- scripts/Get-IgaRequiredGraphPermissions.ps1
+- infra/app/rbac.bicep
+
+**Evidence:**
+
+- The inventory records 18 current source declarations&colon; six always-included foundation Graph roles, seven per-solution Graph role requirements, one optional PIM role and four Azure RBAC assignments. Foundation roles remain broad even for empty selection; this is not a least-privilege recommendation, consent approval or live effective-permission claim. No permission or feature configuration changed.
+- The offline checker uses the unchanged canonical schema pinned to reviewed Reference revision 2b2e784ba11822272c0e4b8389976f95afafa9b9, verifies source hashes, and compares all 25 actual resolver selections. Nine negative controls reject missing/extra/duplicate roles, stale hashes, unsafe paths, wrong defaults/scopes/principals and unrelated evidence. It is registered in ordinary repository validation and makes no cloud call.
+
+**Review and authorization note:**
+
+Review IGA-009 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
 ## IGA-002: Qualify selected-profile plan/apply/retirement behavior
 

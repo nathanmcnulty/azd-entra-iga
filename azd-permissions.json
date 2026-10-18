@@ -4,10 +4,505 @@
   "status": "implemented",
   "coverage": "partial",
   "reviewedOn": "2026-10-18",
-  "requirements": [],
+  "requirements": [
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Application.ReadWrite.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "AppRoleAssignment.ReadWrite.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "EntitlementManagement.ReadWrite.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Group.ReadWrite.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "GroupMember.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "User.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "foundation",
+      "defaultEnabled": true,
+      "scope": "tenant",
+      "rationale": "Currently declared by the foundation and included by the permission resolver for every selection, including an explicitly empty selection. This describes current behavior, not a least-privilege assessment or consent authorization.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/foundation.json",
+          "sha256": "c62fa8e962bf1db381905caf916c670cc0982fd426e8f6f0aca4ea696895ee3d"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.ReadWrite.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "bridge-device-compliance-state",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'bridge-device-compliance-state' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/bridge-device-compliance-state.json",
+          "sha256": "8ead2c9cf61ed4c073dcbe48e90417503ab33eecce58fe77e69f34a6947e2d06"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "DeviceManagementManagedDevices.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "bridge-device-compliance-state",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'bridge-device-compliance-state' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/bridge-device-compliance-state.json",
+          "sha256": "8ead2c9cf61ed4c073dcbe48e90417503ab33eecce58fe77e69f34a6947e2d06"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "dynamic-device-category",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'dynamic-device-category' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/dynamic-device-category.json",
+          "sha256": "cc11761e99c6c09188c83556f353a8a89cad5ddce146e0023db5bd9a0eb87cd1"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "dynamic-device-enrollment-profile",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'dynamic-device-enrollment-profile' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/dynamic-device-enrollment-profile.json",
+          "sha256": "aff769d2564c40a65f2541e78eaa3b2a0b4976af3a0fbf2bc04c82a0f9c07e3c"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "dynamic-device-operating-system",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'dynamic-device-operating-system' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/dynamic-device-operating-system.json",
+          "sha256": "c2326e8895c94d362d1c4f7de047c4dd7455b175aa8c137c5131a2f14db2189c"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "dynamic-device-ownership",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'dynamic-device-ownership' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/dynamic-device-ownership.json",
+          "sha256": "80d9cd034c965753fbc4d79250b3ac03b1b71bcc689fe5c8d87f9a8e947a7552"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "Device.Read.All",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "dynamic-device-trust-type",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "Currently declared for solution 'dynamic-device-trust-type' and added by the resolver only when selected directly or through a profile. Enabling the feature and granting consent remain separate approvals.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "src/config/solutions/dynamic-device-trust-type.json",
+          "sha256": "77102c0a3c5e46272a6785dc48a6d734abcec95bec84067d2a9d78a0b4e738fd"
+        },
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://graph.microsoft.com",
+      "kind": "application",
+      "permission": "PrivilegedAccess.ReadWrite.AzureADGroup",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "pim-for-groups",
+      "defaultEnabled": false,
+      "scope": "tenant",
+      "rationale": "The current resolver adds this role when IGA_PIM_GROUP_CONFIG_JSON is nonempty and differs from the empty array literal. Metadata does not validate a PIM configuration or authorize activation, membership or grants.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "scripts/Get-IgaRequiredGraphPermissions.ps1",
+          "sha256": "e02dd2a751860184a54c46363c0757df3b26177d0136b975daf276f4e915110f"
+        },
+        {
+          "path": "scripts/grant-graph-permissions.ps1",
+          "sha256": "82116abef0e542deef5c43c07586c1468620ecf0dd2575762f5a212673527ef6"
+        },
+        {
+          "path": "src/config/profiles.json",
+          "sha256": "f6d5b1a4b2b9f721d5ba3b2c61385c0a40dfb4e8a4a265876722b53f6d7f3fff"
+        }
+      ]
+    },
+    {
+      "resource": "https://management.azure.com",
+      "kind": "azure-rbac",
+      "permission": "Storage Blob Data Owner",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "host-storage",
+      "defaultEnabled": true,
+      "scope": "Function storage account",
+      "rationale": "Current template role for the Function managed identity on the storage account. Role definition: b7e6dc6d-f1e8-4753-8033-0f276bb0955b.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "infra/app/rbac.bicep",
+          "sha256": "3128abfe4ae086796471ef0aed7c4c81d1de43d036d01e6bc2b91aa3908fd705",
+          "documentationUrl": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage#storage-blob-data-owner"
+        }
+      ]
+    },
+    {
+      "resource": "https://management.azure.com",
+      "kind": "azure-rbac",
+      "permission": "Storage Queue Data Contributor",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "host-storage",
+      "defaultEnabled": true,
+      "scope": "Function storage account",
+      "rationale": "Current template queue role for the Function managed identity on the storage account. Role definition: 974c5e8b-45b9-4653-ba55-5f855dd0fb88.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "infra/app/rbac.bicep",
+          "sha256": "3128abfe4ae086796471ef0aed7c4c81d1de43d036d01e6bc2b91aa3908fd705",
+          "documentationUrl": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage#storage-queue-data-contributor"
+        }
+      ]
+    },
+    {
+      "resource": "https://management.azure.com",
+      "kind": "azure-rbac",
+      "permission": "Monitoring Metrics Publisher",
+      "principal": "workload",
+      "phase": "runtime",
+      "feature": "host-telemetry",
+      "defaultEnabled": true,
+      "scope": "Application Insights component",
+      "rationale": "Current template telemetry role for the Function managed identity on Application Insights. Role definition: 3913510d-42f4-4e42-8a64-420c390055eb.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "infra/app/rbac.bicep",
+          "sha256": "3128abfe4ae086796471ef0aed7c4c81d1de43d036d01e6bc2b91aa3908fd705",
+          "documentationUrl": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/monitor#monitoring-metrics-publisher"
+        }
+      ]
+    },
+    {
+      "resource": "https://management.azure.com",
+      "kind": "azure-rbac",
+      "permission": "Storage Blob Data Owner",
+      "principal": "deployer",
+      "phase": "deployment",
+      "feature": "package-upload",
+      "defaultEnabled": true,
+      "scope": "Function storage account",
+      "rationale": "Current template role for the supplied nonempty deployer principal, declared with principalType User; it supports deployment storage access and is not a general operator access grant. Role definition: b7e6dc6d-f1e8-4753-8033-0f276bb0955b.",
+      "evidenceState": "code",
+      "evidence": [
+        {
+          "path": "infra/app/rbac.bicep",
+          "sha256": "3128abfe4ae086796471ef0aed7c4c81d1de43d036d01e6bc2b91aa3908fd705",
+          "documentationUrl": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage#storage-blob-data-owner"
+        }
+      ]
+    }
+  ],
   "gaps": [
-    "This partial inventory covers only the new runtimeValidationOnly request: it adds no Graph, Storage or Azure RBAC grant. The existing configured API authentication/audience/application/principal policy remains required. No permission or consent is authorized by this metadata.",
-    "Other IGA modes are not inventoried here. Required Graph application roles remain profile/solution-specific and are resolved from src/config by scripts/Get-IgaRequiredGraphPermissions.ps1; their inventory, consent and effective-permission qualification remain open.",
-    "Azure deployment, workload storage, operator/API access, consent authority and cleanup permissions require a complete canonical inventory before this manifest can claim complete coverage."
+    "This inventory describes current source declarations, not a least-privilege recommendation, consent approval, effective permission proof or authorization to grant anything. No runtime or grant path consumes this metadata.",
+    "The runtimeValidationOnly diagnostic adds no Graph, Storage or Azure RBAC grant. Its existing API audience/application/principal authentication policy remains required.",
+    "Foundation Graph roles are always included by the current resolver, even for an explicitly empty solution selection; role minimization remains a separate design and review task. Staged mode suppresses automatic Graph grants but does not change the declared role set.",
+    "Deployment authority to create resources and role assignments, operator delegated Graph permissions and Entra consent authority, API caller access and tenant cleanup permissions are not fully inventoried.",
+    "The resource-scoped Azure RBAC assignments are recorded as declared in Bicep; their least-privilege adequacy, managed-identity access, workload execution and all selected-profile Graph roles still require separate live qualification."
   ]
 }

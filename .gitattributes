@@ -1,2 +1,12 @@
 # Preserve upstream Microsoft.Graph.Authentication bytes verified by the integrity manifest.
 src/modules/Microsoft.Graph.Authentication/** -text -whitespace
+
+# Permission evidence hashes must survive Windows and Linux checkouts.
+src/config/foundation.json text eol=lf
+src/config/profiles.json text eol=lf
+src/config/solutions/bridge-device-compliance-state.json text eol=lf
+src/config/solutions/dynamic-device-*.json text eol=lf
+scripts/Get-IgaRequiredGraphPermissions.ps1 text eol=lf
+scripts/grant-graph-permissions.ps1 text eol=lf
+infra/app/rbac.bicep text eol=lf
+schemas/permission-requirements.schema.json text eol=lf
