@@ -1,13 +1,29 @@
+#Requires -Version 7.6
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string]$ManagedIdentityPrincipalId
+    [string]$ManagedIdentityPrincipalId,
+    [Parameter(Mandatory)][string]$ExpectedSubscriptionId,
+    [Parameter(Mandatory)][string]$ExpectedTenantId,
+    [Parameter(Mandatory)][string]$ResourceGroupName,
+    [Parameter(Mandatory)][string]$FunctionName,
+    [Parameter(Mandatory)][string]$ManagedIdentityResourceId
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'IgaOperatorTargetGuard.ps1')
+$guardParameters = @{
+    ExpectedSubscriptionId = $ExpectedSubscriptionId
+    ExpectedTenantId = $ExpectedTenantId
+    ResourceGroupName = $ResourceGroupName
+    FunctionName = $FunctionName
+    ManagedIdentityResourceId = $ManagedIdentityResourceId
+    ManagedIdentityPrincipalId = $ManagedIdentityPrincipalId
+}
+Assert-IgaFunctionTarget @guardParameters | Out-Null
 $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
 . (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
 $requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot
@@ -17,10 +33,7 @@ $graphVersion = [version]$graphIntegrity.version
 $graphModulePath = Join-Path (Join-Path (Join-Path $modulesRoot 'Microsoft.Graph.Authentication') $graphVersion.ToString()) 'Microsoft.Graph.Authentication.psd1'
 Import-Module $graphModulePath -RequiredVersion $graphVersion -Force
 
-$graphAccessToken = az account get-access-token --resource-type ms-graph --query accessToken --output tsv
-if ([string]::IsNullOrWhiteSpace($graphAccessToken)) {
-    throw 'Unable to acquire a Microsoft Graph access token from Azure CLI.'
-}
+$graphAccessToken = Get-IgaScopedAccessToken -Resource 'https://graph.microsoft.com' -ExpectedSubscriptionId $ExpectedSubscriptionId -ExpectedTenantId $ExpectedTenantId
 
 $secureGraphAccessToken = ConvertTo-SecureString $graphAccessToken -AsPlainText -Force
 Connect-MgGraph -AccessToken $secureGraphAccessToken -NoWelcome | Out-Null
@@ -59,6 +72,7 @@ foreach ($permissionName in $requiredPermissions) {
         appRoleId = $appRole.id
     }
 
+    Assert-IgaFunctionTarget @guardParameters | Out-Null
     Invoke-MgGraphRequest -Method POST -Uri "/v1.0/servicePrincipals/$ManagedIdentityPrincipalId/appRoleAssignments" -Body $body | Out-Null
     Write-Host "Granted Graph permission: $permissionName"
 }

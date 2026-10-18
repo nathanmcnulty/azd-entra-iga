@@ -7,7 +7,7 @@
 - **Repository:** nathanmcnulty/azd-entra-iga
 - **Source revision:** `71be963fba698eb4a868be2d03e1751c64925c1b`
 - **Captured:** 2026-10-04
-- **Items:** 9
+- **Items:** 10
 
 ## IGA-001: Reconcile this backlog with current source and active work
 
@@ -396,6 +396,65 @@ The partial permission manifest inventories no normal workload roles, leaving ag
 **Review and authorization note:**
 
 Review IGA-009 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
+
+## IGA-010: Fail closed on the selected Azure target before operator writes
+
+- **Kind:** maintenance
+- **Priority:** P1
+- **Status:** done
+- **Wave:** 1
+- **Authorization:** local-only
+- **Blocker:** _none_
+- **Claim:** _none_
+
+**Problem:**
+
+Maintained deployment hooks and the Graph grant script relied on ambient Azure CLI selection and did not prove the current enabled subscription, expected tenant, exact Function resource, or its intended managed identity binding before operator writes.
+
+**Scope:**
+
+- Solution-local operator target guard and maintained azd hook entry points
+- Graph app-role grant and post-deploy reconciliation write boundaries
+- Offline fail-closed and native/HTTP tripwire fixtures
+
+**Acceptance:**
+
+- Require explicit expected subscription and tenant IDs, then use a fresh subscription-scoped ARM GET to verify exact identity and current Enabled state before deployment or operator mutation.
+- Before service deployment, Graph grants and post-deploy reconciliation, bind the exact Function ARM resource to the supplied user-assigned managed identity resource, principal and tenant; reject foreign or malformed targets.
+- Scope token requests to the intended subscription, verify returned tenant/subscription metadata, never change the global CLI account, and recheck fresh state immediately before each POST.
+- Preserve staged-pilot skips, pinned Graph SDK loading, permission selection, infrastructure resources and role assignments. Add no runtime dependency on Reference.
+
+**Validation:**
+
+- ./tests/IgaOperatorTargetGuard.Tests.ps1
+- ./tests/IgaGrantModule.Tests.ps1 and ./tests/IgaStagedPilot.Tests.ps1
+- ./scripts/Test-Repository.ps1
+- Validate canonical backlog and permission schemas and regenerate docs/backlog.md with the pinned Reference tooling.
+
+**Dependencies:**
+
+- IGA-007
+
+**Components:**
+
+- _none_
+
+**Sources:**
+
+- scripts/IgaOperatorTargetGuard.ps1
+- scripts/grant-graph-permissions.ps1
+- scripts/postdeploy.ps1
+- azure.yaml
+
+**Evidence:**
+
+- Source implementation adds preprovision and predeploy guards plus repeated target checks at the actual Graph-role and HTTP POST boundaries. ARM and token commands carry the expected subscription explicitly; no account selection, login fallback, permission, role, resource or reconciliation behavior was added.
+- Offline fixtures cover missing/wrong expected IDs, fresh disabled state despite any stale context, missing/malformed/query-failed metadata, different ambient default, wrong Function/identity/principal and token metadata, and a state change after the first Graph write that blocks all later writes. Pinned and missing SDK controls remain separate.
+- This is source-level protection and offline validation only. It does not prove Azure deployment, token acquisition, effective permissions, Graph grants, endpoint execution or workload behavior. IGA-002 remains open for live workload acceptance and IGA-004 remains open for delegated-session design.
+
+**Review and authorization note:**
+
+Review IGA-010 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
 ## IGA-002: Qualify selected-profile plan/apply/retirement behavior
 

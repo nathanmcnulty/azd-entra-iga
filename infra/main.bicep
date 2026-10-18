@@ -432,6 +432,7 @@ output IGA_FUNCTION_AUTH_AUDIENCE string = igaFunctionAuthAudience
 output IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER bool = igaAllowLocalPostdeployCaller
 output IGA_LOGICAPP_CALLER_IDENTITY_PRINCIPAL_ID string = logicAppIdentity.outputs.principalId
 output AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID string = managedIdentity.outputs.principalId
+output AZURE_FUNCTION_MANAGED_IDENTITY_RESOURCE_ID string = managedIdentity.outputs.resourceId
 output AZURE_FUNCTION_STORAGE_ACCOUNT_NAME string = storage.outputs.name
 output AZURE_FUNCTION_DEPLOYMENT_CONTAINER_NAME string = deploymentStorageContainerName
 output IGA_CATALOG_DISPLAY_NAME string = resolvedCatalogDisplayName

@@ -8,5 +8,6 @@ src/config/solutions/bridge-device-compliance-state.json text eol=lf
 src/config/solutions/dynamic-device-*.json text eol=lf
 scripts/Get-IgaRequiredGraphPermissions.ps1 text eol=lf
 scripts/grant-graph-permissions.ps1 text eol=lf
+scripts/IgaOperatorTargetGuard.ps1 text eol=lf
 infra/app/rbac.bicep text eol=lf
 schemas/permission-requirements.schema.json text eol=lf
