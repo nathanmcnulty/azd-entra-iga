@@ -77,7 +77,8 @@
         "https://github.com/nathanmcnulty/azd-entra-iga/pull/17"
       ],
       "evidence": [
-        "Merged PR #17 at current main adds IGA_STAGED_PILOT_MODE to disable both timers and Logic Apps, suppress automatic Graph grants/postdeploy reconciliation, reject HTTP apply and retain explicit plan-only reports. The selected-profile apply, retirement and authorized live pilot acceptance in this item remain unproven, so it stays proposed."
+        "Merged PR #17 at current main adds IGA_STAGED_PILOT_MODE to disable both timers and Logic Apps, suppress automatic Graph grants/postdeploy reconciliation, reject HTTP apply and retain explicit plan-only reports. The selected-profile apply, retirement and authorized live pilot acceptance in this item remain unproven, so it stays proposed.",
+        "2026-10-18 bounded staged native qualification at source f66d9013056e2c8b79acf359b56d0cce29f615fd in approved sub-mvp: the actual 97-file ZIP (SHA-256 2ece8b64fdca21e53f48a4941b2236bb2915a58bed3ec9d63351ea2c2ee5b618) deployed and the authorized runtime-only HTTP request returned 200 with PowerShell 7.6.5/.NET 10.0.11/Graph Authentication 2.38.0 and verified command bindings. Anonymous access returned 401. Both timers and both Logic Apps remained disabled; iga-state and iga-reports were empty. No Graph grant or reconciliation ran. The resource group and exact subscription deployment metadata were verified absent; global CLI context was unchanged. This closes only the selected startup/diagnostic evidence gap, not managed-identity Graph, permissions, plan/apply/retirement, durable reports, failure recovery or scheduled workload acceptance."
       ],
       "blocker": null
     },
@@ -276,6 +277,45 @@
         "Actual HTTP-script/real SDK controls passed 118 assertions on PowerShell 7.6.6/.NET 10.0.12: staged-pilot absence/off, strict Boolean and ambiguous fields, conflicting selectors, actual SDK import and command bindings, wrong bindings, sanitized failures, missing/corrupt local SDK despite an already loaded SDK, no Graph-connected flag, ordinary default/false request paths and ordinary selected-identity/retry caching and connect-to-real-diagnostic-to-reconnect sequencing after cache invalidation. Workload/report/Graph/storage/HTTP tripwires protect the diagnostic path.",
         "All existing CI offline scripts passed, including 110 core assertions, timer output, staged entrypoints and finite leases. Final maintained repository validation passed with 32 JSON files/18 solutions/4 profiles, all 58 SDK 2.38.0 file hashes, positive/negative SDK bootstrap, 41 privacy assertions, 118 runtime assertions and 222 operator-summary assertions. Real Bicep 0.42.1 compilation and the compiled FC1/Flex PowerShell 7.6 contract passed; canonical permission/backlog schemas and generated view were checked.",
         "This completes source preparation only. IGA-002 retains native startup, managed-identity/Graph permissions, plan/apply/retirement, durable reports, recovery and cleanup qualification. The new permission inventory is partial with explicit baseline/operator/storage/consent gaps and authorizes no grant. No Azure operation, authentication, tenant mutation, profile change, timer enablement, deployment, merge or release occurred."
+      ],
+      "blocker": null,
+      "claim": null
+    },
+    {
+      "id": "IGA-008",
+      "title": "Order Function authentication after site creation",
+      "kind": "maintenance",
+      "priority": "P1",
+      "status": "done",
+      "wave": 1,
+      "problem": "A disposable staged native deployment failed because authsettingsV2 was submitted before its Function site existed.",
+      "scope": [
+        "infra/app/api.bicep",
+        "tests/IgaRuntimeTemplate.Tests.ps1"
+      ],
+      "acceptance": [
+        "The compiled reconciler authentication resource explicitly depends on the Function site deployment.",
+        "The compiled-template check rejects the original missing dependency and accepts the corrected template without weakening runtime or authentication settings.",
+        "Retain the failed native attempt and prove its resource cleanup; distinguish deployment ordering from actual runtime and workload acceptance."
+      ],
+      "validation": [
+        "Compile infra/main.bicep and run tests/IgaRuntimeTemplate.Tests.ps1 against original and corrected compiled templates.",
+        "Run scripts/Test-Repository.ps1; verify native cleanup separately."
+      ],
+      "dependencies": [
+        "IGA-007"
+      ],
+      "authorization": "local-only",
+      "components": [],
+      "sources": [
+        "infra/app/api.bicep",
+        "tests/IgaRuntimeTemplate.Tests.ps1"
+      ],
+      "evidence": [
+        "Disposable staged deployment of commit 1376ece6e63dafb1a5c490ebe9e4086da22f554b in approved sub-mvp/tenant 847b5907-ca15-40f4-b171-eb18619dbfab failed with ResourceNotFound for the authsettingsV2 child before package upload. The compiled child lacked a site deployment dependency. No workload request or Graph grant occurred.",
+        "The corrected source adds only dependsOn: site. The compiled regression rejects the original missing dependency and accepts the corrected template. Full runtime and IGA-002 workload acceptance remain separate open gates.",
+        "The failed attempt resource group and exact subscription deployment metadata were verified absent on 2026-10-18. Cleanup waited for terminal provisioning state and submitted each delete once; package upload, HTTP workload invocation and Graph grants never ran.",
+        "The corrected immutable source f66d9013056e2c8b79acf359b56d0cce29f615fd subsequently deployed successfully in a fresh disposable group. AuthsettingsV2 and the Function site both provisioned, and the actual authenticated runtime-only endpoint succeeded. Both attempts have verified group and subscription-deployment cleanup; source fix and hosted validation are retained in draft PR #27."
       ],
       "blocker": null,
       "claim": null

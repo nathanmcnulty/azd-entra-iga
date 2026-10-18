@@ -7,7 +7,7 @@
 - **Repository:** nathanmcnulty/azd-entra-iga
 - **Source revision:** `71be963fba698eb4a868be2d03e1751c64925c1b`
 - **Captured:** 2026-10-04
-- **Items:** 7
+- **Items:** 8
 
 ## IGA-001: Reconcile this backlog with current source and active work
 
@@ -288,6 +288,60 @@ The actual HTTP function can perform a staged plan but cannot separately qualify
 
 Review IGA-007 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
+## IGA-008: Order Function authentication after site creation
+
+- **Kind:** maintenance
+- **Priority:** P1
+- **Status:** done
+- **Wave:** 1
+- **Authorization:** local-only
+- **Blocker:** _none_
+- **Claim:** _none_
+
+**Problem:**
+
+A disposable staged native deployment failed because authsettingsV2 was submitted before its Function site existed.
+
+**Scope:**
+
+- infra/app/api.bicep
+- tests/IgaRuntimeTemplate.Tests.ps1
+
+**Acceptance:**
+
+- The compiled reconciler authentication resource explicitly depends on the Function site deployment.
+- The compiled-template check rejects the original missing dependency and accepts the corrected template without weakening runtime or authentication settings.
+- Retain the failed native attempt and prove its resource cleanup; distinguish deployment ordering from actual runtime and workload acceptance.
+
+**Validation:**
+
+- Compile infra/main.bicep and run tests/IgaRuntimeTemplate.Tests.ps1 against original and corrected compiled templates.
+- Run scripts/Test-Repository.ps1; verify native cleanup separately.
+
+**Dependencies:**
+
+- IGA-007
+
+**Components:**
+
+- _none_
+
+**Sources:**
+
+- infra/app/api.bicep
+- tests/IgaRuntimeTemplate.Tests.ps1
+
+**Evidence:**
+
+- Disposable staged deployment of commit 1376ece6e63dafb1a5c490ebe9e4086da22f554b in approved sub-mvp/tenant 847b5907-ca15-40f4-b171-eb18619dbfab failed with ResourceNotFound for the authsettingsV2 child before package upload. The compiled child lacked a site deployment dependency. No workload request or Graph grant occurred.
+- The corrected source adds only dependsOn&colon; site. The compiled regression rejects the original missing dependency and accepts the corrected template. Full runtime and IGA-002 workload acceptance remain separate open gates.
+- The failed attempt resource group and exact subscription deployment metadata were verified absent on 2026-10-18. Cleanup waited for terminal provisioning state and submitted each delete once; package upload, HTTP workload invocation and Graph grants never ran.
+- The corrected immutable source f66d9013056e2c8b79acf359b56d0cce29f615fd subsequently deployed successfully in a fresh disposable group. AuthsettingsV2 and the Function site both provisioned, and the actual authenticated runtime-only endpoint succeeded. Both attempts have verified group and subscription-deployment cleanup; source fix and hosted validation are retained in draft PR &num;27.
+
+**Review and authorization note:**
+
+Review IGA-008 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
+
 ## IGA-002: Qualify selected-profile plan/apply/retirement behavior
 
 - **Kind:** verification
@@ -338,6 +392,7 @@ The pilot can reconcile immediately once permissions exist; plan-only and owners
 **Evidence:**
 
 - Merged PR &num;17 at current main adds IGA&lowbar;STAGED&lowbar;PILOT&lowbar;MODE to disable both timers and Logic Apps, suppress automatic Graph grants/postdeploy reconciliation, reject HTTP apply and retain explicit plan-only reports. The selected-profile apply, retirement and authorized live pilot acceptance in this item remain unproven, so it stays proposed.
+- 2026-10-18 bounded staged native qualification at source f66d9013056e2c8b79acf359b56d0cce29f615fd in approved sub-mvp&colon; the actual 97-file ZIP &lpar;SHA-256 2ece8b64fdca21e53f48a4941b2236bb2915a58bed3ec9d63351ea2c2ee5b618&rpar; deployed and the authorized runtime-only HTTP request returned 200 with PowerShell 7.6.5/.NET 10.0.11/Graph Authentication 2.38.0 and verified command bindings. Anonymous access returned 401. Both timers and both Logic Apps remained disabled; iga-state and iga-reports were empty. No Graph grant or reconciliation ran. The resource group and exact subscription deployment metadata were verified absent; global CLI context was unchanged. This closes only the selected startup/diagnostic evidence gap, not managed-identity Graph, permissions, plan/apply/retirement, durable reports, failure recovery or scheduled workload acceptance.
 
 **Review and authorization note:**
 

@@ -83,6 +83,9 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' existing = {
 resource authSettings 'Microsoft.Web/sites/config@2022-09-01' = {
   parent: functionApp
   name: 'authsettingsV2'
+  dependsOn: [
+    site
+  ]
   properties: {
     platform: {
       enabled: true

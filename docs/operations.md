@@ -39,6 +39,23 @@ The diagnostic reloads the SDK and invalidates the worker's cached connection
 flag, so the next workload call must establish its identity again. Ordinary
 calls still reuse their connection until a reload.
 
+The bounded Azure qualification on 2026-10-18 used source revision
+`f66d9013056e2c8b79acf359b56d0cce29f615fd` and an exact 97-file deployment ZIP
+with SHA-256 `2ece8b64fdca21e53f48a4941b2236bb2915a58bed3ec9d63351ea2c2ee5b618`.
+The authenticated diagnostic returned HTTP 200 with PowerShell 7.6.5, .NET
+10.0.11, Graph Authentication 2.38.0 and verified command bindings. An anonymous
+request returned 401. Both Function timers and both Logic Apps remained disabled;
+the state and report containers were empty after the diagnostic. The disposable
+resource group and subscription deployment record were verified absent after
+cleanup, and the global CLI context was unchanged.
+
+This proves the selected staged deployment and diagnostic path. It does not
+qualify managed-identity Graph authentication, effective Graph permissions,
+plan/apply or retirement behavior, durable workload reports, or automatic triggers.
+No Graph role grant or reconciliation ran. The earlier attempt exposed a missing
+site dependency for authentication settings; the tested revision includes that
+ordering fix. IGA-002 remains open for workload acceptance.
+
 A successful deployed receipt qualifies this bounded startup/import path only.
 It does not prove managed-identity authentication, Graph permissions, plan/apply,
 retirement, storage or recovery behavior. Offline tests do not prove Azure host

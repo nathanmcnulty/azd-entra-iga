@@ -44,5 +44,13 @@ Find-IgaCompiledRuntimeContract -Node $template
 if ($flexSkus.Count -lt 1) { throw 'The compiled deployment does not contain an FC1 Flex Consumption plan.' }
 if ($powerShellRuntimes.Count -ne 1) { throw "Expected exactly one compiled PowerShell Function runtime configuration; found $($powerShellRuntimes.Count)." }
 if ($powerShellRuntimes[0].version -cne '7.6') { throw "Expected compiled PowerShell runtime 7.6; found '$($powerShellRuntimes[0].version)'." }
+$apiModules = @($template.resources | Where-Object { $_.type -ceq 'Microsoft.Resources/deployments' -and $_.name -ceq 'reconciler' })
+if ($apiModules.Count -ne 1) { throw 'Expected exactly one compiled reconciler deployment.' }
+$authSettings = @($apiModules[0].properties.template.resources | Where-Object { $_.type -ceq 'Microsoft.Web/sites/config' -and $_.name -clike '*authsettingsV2*' })
+if ($authSettings.Count -ne 1) { throw 'Expected exactly one compiled Function authentication configuration.' }
+$siteDependency = "[resourceId('Microsoft.Resources/deployments', 'site')]"
+if (-not $authSettings[0].Contains('dependsOn') -or @($authSettings[0].dependsOn) -cnotcontains $siteDependency) {
+    throw 'Function authentication must wait for the site deployment to complete.'
+}
 
-Write-Output "Compiled Flex Function runtime check passed (FC1/FlexConsumption, PowerShell $($powerShellRuntimes[0].version))."
+Write-Output "Compiled Flex Function runtime and authentication-order checks passed (FC1/FlexConsumption, PowerShell $($powerShellRuntimes[0].version))."
