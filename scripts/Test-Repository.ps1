@@ -79,6 +79,8 @@ if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join
 if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed native command status.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaGrantModule.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Permission bootstrap SDK validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorTargetGuard.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Operator target guard validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFailurePrivacy.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaRuntime.Tests.ps1')

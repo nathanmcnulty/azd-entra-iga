@@ -14,6 +14,8 @@ $originalPostdeploy = $env:IGA_RUN_POSTDEPLOY_RECONCILE
 $originalResourceGroup = $env:AZURE_RESOURCE_GROUP_NAME
 $originalFunctionName = $env:AZURE_FUNCTION_NAME
 $originalStorageName = $env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME
+$originalSubscription = $env:AZURE_SUBSCRIPTION_ID
+$originalTenant = $env:AZURE_TENANT_ID
 
 try {
     foreach ($staged in @($true, $false)) {
@@ -80,30 +82,49 @@ try {
     $env:IGA_RUN_POSTDEPLOY_RECONCILE = 'true'
     $env:AZURE_RESOURCE_GROUP_NAME = 'test-rg'
     $env:AZURE_FUNCTION_NAME = 'test-function'
+    $env:AZURE_SUBSCRIPTION_ID = '11111111-1111-4111-8111-111111111111'
+    $env:AZURE_TENANT_ID = '22222222-2222-4222-8222-222222222222'
     $env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME = $null
     $global:externalCalls = 0
     & {
-        function az { $global:externalCalls++; throw 'Unexpected Azure CLI call.' }
+        function az {
+            $global:externalCalls++
+            if ($args[0] -ne 'rest') { throw 'Unexpected Azure CLI call.' }
+            $global:LASTEXITCODE = 0
+            @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111'; subscriptionId = '11111111-1111-4111-8111-111111111111'; tenantId = '22222222-2222-4222-8222-222222222222'; state = 'Enabled'; displayName = 'fixture' } | ConvertTo-Json -Compress
+        }
         function Invoke-RestMethod { $global:externalCalls++; throw 'Unexpected HTTP call.' }
         & (Join-Path $root 'scripts/postprovision.ps1') | Out-Null
         & (Join-Path $root 'scripts/postdeploy.ps1') | Out-Null
     }
-    if ($global:externalCalls -ne 0) { throw 'Staged hooks reached an external operation.' }
+    if ($global:externalCalls -ne 1) { throw 'Staged hooks did not retain one fresh subscription guard while skipping grants and reconciliation.' }
 
     $env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME = 'teststorage'
+    $global:externalCalls = 0
     & {
-        function az { $global:externalCalls++; $global:LASTEXITCODE = 0 }
+        function az {
+            $global:externalCalls++
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq 'rest') {
+                return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111'; subscriptionId = '11111111-1111-4111-8111-111111111111'; tenantId = '22222222-2222-4222-8222-222222222222'; state = 'Enabled'; displayName = 'fixture' } | ConvertTo-Json -Compress
+            }
+        }
         function Start-Sleep { throw 'Unexpected storage readiness retry.' }
         & (Join-Path $root 'scripts/postprovision.ps1') | Out-Null
     }
-    if ($global:externalCalls -ne 1) { throw 'Staged post-provision skipped the deployment-storage readiness check.' }
+    if ($global:externalCalls -ne 2) { throw 'Staged post-provision skipped the target guard or deployment-storage readiness check.' }
     $env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME = $null
 
     $env:IGA_STAGED_PILOT_MODE = 'false'
     $env:IGA_RUN_POSTDEPLOY_RECONCILE = 'false'
     & (Join-Path $root 'scripts/postdeploy.ps1') | Out-Null
 
-    $templateJson = & az bicep build --file (Join-Path $root 'infra/main.bicep') --stdout
+    $templateJson = if (-not [string]::IsNullOrWhiteSpace($env:IGA_BICEP_EXE)) {
+        & $env:IGA_BICEP_EXE build (Join-Path $root 'infra/main.bicep') --stdout
+    }
+    else {
+        & az bicep build --file (Join-Path $root 'infra/main.bicep') --stdout
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Main Bicep build failed.' }
     $template = $templateJson | ConvertFrom-Json -Depth 100
     $app = $template.resources | Where-Object name -eq 'reconciler'
@@ -132,4 +153,6 @@ finally {
     $env:AZURE_RESOURCE_GROUP_NAME = $originalResourceGroup
     $env:AZURE_FUNCTION_NAME = $originalFunctionName
     $env:AZURE_FUNCTION_STORAGE_ACCOUNT_NAME = $originalStorageName
+    $env:AZURE_SUBSCRIPTION_ID = $originalSubscription
+    $env:AZURE_TENANT_ID = $originalTenant
 }

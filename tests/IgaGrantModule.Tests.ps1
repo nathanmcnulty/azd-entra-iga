@@ -11,19 +11,35 @@ $expectedVersion = [version](Get-Content -LiteralPath (Join-Path $root 'src/modu
 if ($ChildCase) {
     $global:tokenBoundaryReached = $false
     function az {
-        $global:tokenBoundaryReached = $true
+        if ($args[0] -eq 'rest') {
+            $global:LASTEXITCODE = 0
+            $url = $args[[Array]::IndexOf($args, '--url') + 1]
+            if ($url -match '/subscriptions/[0-9a-f-]+\?api-version=2022-12-01$') {
+                return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111'; subscriptionId = '11111111-1111-4111-8111-111111111111'; tenantId = '22222222-2222-4222-8222-222222222222'; state = 'Enabled'; displayName = 'fixture' } | ConvertTo-Json -Compress
+            }
+            if ($url -like '*Microsoft.Web/sites/*') {
+                return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Web/sites/test-function'; name = 'test-function'; type = 'Microsoft.Web/sites'; identity = @{ userAssignedIdentities = @{ '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' = @{} } } } | ConvertTo-Json -Depth 8 -Compress
+            }
+            return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity'; type = 'Microsoft.ManagedIdentity/userAssignedIdentities'; properties = @{ principalId = '33333333-3333-4333-8333-333333333333'; tenantId = '22222222-2222-4222-8222-222222222222' } } | ConvertTo-Json -Depth 5 -Compress
+        }
         $module = Get-Module Microsoft.Graph.Authentication
         $expected = Join-Path (Join-Path $root 'src/modules/Microsoft.Graph.Authentication') $expectedVersion.ToString()
         if ($module.Version -ne $expectedVersion -or $module.ModuleBase -ne $expected) {
             throw 'Unexpected SDK module loaded.'
         }
+        $global:tokenBoundaryReached = $true
         throw 'OFFLINE_TOKEN_BOUNDARY'
     }
     # Any import by module name would select this deliberately hostile ambient module.
     $env:PSModulePath = (Join-Path $FixtureRoot 'ambient') + [IO.Path]::PathSeparator + (Join-Path $PSHOME 'Modules')
     $scriptRoot = if ($ChildCase -eq 'Pinned') { $root } else { $FixtureRoot }
     try {
-        & (Join-Path $scriptRoot 'scripts/grant-graph-permissions.ps1') -ManagedIdentityPrincipalId '11111111-1111-4111-8111-111111111111'
+        & (Join-Path $scriptRoot 'scripts/grant-graph-permissions.ps1') `
+            -ManagedIdentityPrincipalId '33333333-3333-4333-8333-333333333333' `
+            -ManagedIdentityResourceId '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' `
+            -ExpectedSubscriptionId '11111111-1111-4111-8111-111111111111' `
+            -ExpectedTenantId '22222222-2222-4222-8222-222222222222' `
+            -ResourceGroupName 'test-rg' -FunctionName 'test-function'
         throw 'The grant script unexpectedly completed.'
     }
     catch {
@@ -41,7 +57,7 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ('iga-grant-sdk-test-' + [Guid]:
 New-Item -ItemType Directory -Path "$fixture/scripts", "$fixture/src/modules", "$fixture/ambient/Microsoft.Graph.Authentication" -Force | Out-Null
 try {
     Copy-Item -LiteralPath (Join-Path $root 'src/config') -Destination "$fixture/src/config" -Recurse
-    foreach ($name in @('grant-graph-permissions.ps1', 'Get-IgaRequiredGraphPermissions.ps1')) {
+    foreach ($name in @('grant-graph-permissions.ps1', 'Get-IgaRequiredGraphPermissions.ps1', 'IgaOperatorTargetGuard.ps1')) {
         Copy-Item -LiteralPath (Join-Path $root "scripts/$name") -Destination "$fixture/scripts/$name"
     }
     Copy-Item -LiteralPath (Join-Path $root 'src/modules/Microsoft.Graph.Authentication.integrity.json') -Destination "$fixture/src/modules/"

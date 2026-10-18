@@ -14,6 +14,8 @@ azd up
 
 Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP reconciliation unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
 
+Every normal `azd provision` now starts with a fresh, explicitly subscription-scoped ARM read that verifies the selected subscription ID, tenant ID, and current `Enabled` state. Service deployment also verifies the exact existing Function resource and its binding to the emitted user-assigned managed identity resource and principal. Missing, malformed, stale, disabled, or mismatched target metadata stops the hook. The hooks never change the global Azure CLI default. The same guard is repeated immediately before every Graph app-role POST and immediately before the optional post-deploy reconciliation POST.
+
 ### Check runtime startup before Graph grants
 
 With staged-pilot mode enabled, an authorized caller can POST this body to the
@@ -86,7 +88,18 @@ After reviewing the Azure outputs, have a **Global Administrator or Privileged R
 
 ```powershell
 $principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
-pwsh .\scripts\grant-graph-permissions.ps1 -ManagedIdentityPrincipalId $principalId
+$identityId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_RESOURCE_ID
+$subscriptionId = azd env get-value AZURE_SUBSCRIPTION_ID
+$tenantId = azd env get-value AZURE_TENANT_ID
+$resourceGroup = azd env get-value AZURE_RESOURCE_GROUP_NAME
+$functionName = azd env get-value AZURE_FUNCTION_NAME
+pwsh .\scripts\grant-graph-permissions.ps1 `
+  -ManagedIdentityPrincipalId $principalId `
+  -ManagedIdentityResourceId $identityId `
+  -ExpectedSubscriptionId $subscriptionId `
+  -ExpectedTenantId $tenantId `
+  -ResourceGroupName $resourceGroup `
+  -FunctionName $functionName
 ```
 
 Invoke the authenticated endpoint with `planOnly=true`:
@@ -95,7 +108,24 @@ Invoke the authenticated endpoint with `planOnly=true`:
 $body = @{ planOnly = $true } | ConvertTo-Json
 $audience = azd env get-value IGA_FUNCTION_AUTH_AUDIENCE
 $functionName = azd env get-value AZURE_FUNCTION_NAME
-$token = az account get-access-token --resource $audience --query accessToken --output tsv
+$subscriptionId = azd env get-value AZURE_SUBSCRIPTION_ID
+$tenantId = azd env get-value AZURE_TENANT_ID
+$resourceGroup = azd env get-value AZURE_RESOURCE_GROUP_NAME
+$identityId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_RESOURCE_ID
+$principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
+$predeploy = @{
+  ExpectedSubscriptionId = $subscriptionId
+  ExpectedTenantId = $tenantId
+  ResourceGroupName = $resourceGroup
+  FunctionName = $functionName
+  ManagedIdentityResourceId = $identityId
+  ManagedIdentityPrincipalId = $principalId
+}
+& .\scripts\predeploy.ps1 @predeploy
+$tokenMetadata = az account get-access-token --resource $audience --subscription $subscriptionId --output json | ConvertFrom-Json
+if ($tokenMetadata.subscription -ne $subscriptionId -or $tokenMetadata.tenant -ne $tenantId) { throw 'Token target mismatch.' }
+$token = $tokenMetadata.accessToken
+& .\scripts\predeploy.ps1 @predeploy
 Invoke-RestMethod -Method Post -Uri "https://$functionName.azurewebsites.net/api/reconcile" -Authentication Bearer -Token (ConvertTo-SecureString $token -AsPlainText -Force) -ContentType 'application/json' -Body $body
 ```
 
