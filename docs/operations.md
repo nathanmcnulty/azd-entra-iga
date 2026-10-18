@@ -60,8 +60,27 @@ A successful deployed receipt qualifies this bounded startup/import path only.
 It does not prove managed-identity authentication, Graph permissions, plan/apply,
 retirement, storage or recovery behavior. Offline tests do not prove Azure host
 startup. Keep the selected-profile pilot gate open for those separate checks.
-The partial `azd-permissions.json` records that this diagnostic adds no grant;
-its explicit gaps do not represent a complete inventory for other IGA modes.
+The diagnostic adds no grant. The partial `azd-permissions.json` separately
+inventories current Graph role declarations and resource-scoped Azure role
+assignments. It is review metadata; no grant or runtime path consumes it.
+
+The six `foundation` Graph roles are always included by the current permission
+resolver, even with an explicitly empty solution selection. Selected device
+solutions and a nonempty PIM configuration add optional roles. This records
+current behavior, not a least-privilege recommendation. `defaultEnabled` describes
+normal default feature selection, not permission approval or automatic consent;
+staged mode still suppresses automatic Graph grants. Operator/consent authority,
+API caller access and tenant cleanup remain inventory gaps, and effective
+permissions still need live qualification.
+
+Registered offline validation checks the inventory against the actual permission
+resolver for the default selection, every profile and solution, an explicitly
+empty selection and the optional PIM branch. It also checks source hashes,
+template role bindings and the canonical permission schema, vendored unchanged
+from Reference revision `2b2e784ba11822272c0e4b8389976f95afafa9b9`. Source evidence
+uses LF bytes on all platforms. After a permission-related source change, review
+the role and feature conditions before refreshing its hash; a hash refresh is
+not authorization to grant it.
 
 After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
 
