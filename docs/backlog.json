@@ -279,6 +279,44 @@
       ],
       "blocker": null,
       "claim": null
+    },
+    {
+      "id": "IGA-008",
+      "title": "Order Function authentication after site creation",
+      "kind": "maintenance",
+      "priority": "P1",
+      "status": "done",
+      "wave": 1,
+      "problem": "A disposable staged native deployment failed because authsettingsV2 was submitted before its Function site existed.",
+      "scope": [
+        "infra/app/api.bicep",
+        "tests/IgaRuntimeTemplate.Tests.ps1"
+      ],
+      "acceptance": [
+        "The compiled reconciler authentication resource explicitly depends on the Function site deployment.",
+        "The compiled-template check rejects the original missing dependency and accepts the corrected template without weakening runtime or authentication settings.",
+        "Retain the failed native attempt and prove its resource cleanup; distinguish deployment ordering from actual runtime and workload acceptance."
+      ],
+      "validation": [
+        "Compile infra/main.bicep and run tests/IgaRuntimeTemplate.Tests.ps1 against original and corrected compiled templates.",
+        "Run scripts/Test-Repository.ps1; verify native cleanup separately."
+      ],
+      "dependencies": [
+        "IGA-007"
+      ],
+      "authorization": "local-only",
+      "components": [],
+      "sources": [
+        "infra/app/api.bicep",
+        "tests/IgaRuntimeTemplate.Tests.ps1"
+      ],
+      "evidence": [
+        "Disposable staged deployment of commit 1376ece6e63dafb1a5c490ebe9e4086da22f554b in approved sub-mvp/tenant 847b5907-ca15-40f4-b171-eb18619dbfab failed with ResourceNotFound for the authsettingsV2 child before package upload. The compiled child lacked a site deployment dependency. No workload request or Graph grant occurred.",
+        "The corrected source adds only dependsOn: site. The compiled regression rejects the original missing dependency and accepts the corrected template. Full runtime and IGA-002 workload acceptance remain separate open gates.",
+        "The failed attempt resource group and exact subscription deployment metadata were verified absent on 2026-10-18. Cleanup waited for terminal provisioning state and submitted each delete once; package upload, HTTP workload invocation and Graph grants never ran."
+      ],
+      "blocker": null,
+      "claim": null
     }
   ]
 }

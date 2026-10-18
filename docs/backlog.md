@@ -7,7 +7,7 @@
 - **Repository:** nathanmcnulty/azd-entra-iga
 - **Source revision:** `71be963fba698eb4a868be2d03e1751c64925c1b`
 - **Captured:** 2026-10-04
-- **Items:** 7
+- **Items:** 8
 
 ## IGA-001: Reconcile this backlog with current source and active work
 
@@ -287,6 +287,59 @@ The actual HTTP function can perform a staged plan but cannot separately qualify
 **Review and authorization note:**
 
 Review IGA-007 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
+
+## IGA-008: Order Function authentication after site creation
+
+- **Kind:** maintenance
+- **Priority:** P1
+- **Status:** done
+- **Wave:** 1
+- **Authorization:** local-only
+- **Blocker:** _none_
+- **Claim:** _none_
+
+**Problem:**
+
+A disposable staged native deployment failed because authsettingsV2 was submitted before its Function site existed.
+
+**Scope:**
+
+- infra/app/api.bicep
+- tests/IgaRuntimeTemplate.Tests.ps1
+
+**Acceptance:**
+
+- The compiled reconciler authentication resource explicitly depends on the Function site deployment.
+- The compiled-template check rejects the original missing dependency and accepts the corrected template without weakening runtime or authentication settings.
+- Retain the failed native attempt and prove its resource cleanup; distinguish deployment ordering from actual runtime and workload acceptance.
+
+**Validation:**
+
+- Compile infra/main.bicep and run tests/IgaRuntimeTemplate.Tests.ps1 against original and corrected compiled templates.
+- Run scripts/Test-Repository.ps1; verify native cleanup separately.
+
+**Dependencies:**
+
+- IGA-007
+
+**Components:**
+
+- _none_
+
+**Sources:**
+
+- infra/app/api.bicep
+- tests/IgaRuntimeTemplate.Tests.ps1
+
+**Evidence:**
+
+- Disposable staged deployment of commit 1376ece6e63dafb1a5c490ebe9e4086da22f554b in approved sub-mvp/tenant 847b5907-ca15-40f4-b171-eb18619dbfab failed with ResourceNotFound for the authsettingsV2 child before package upload. The compiled child lacked a site deployment dependency. No workload request or Graph grant occurred.
+- The corrected source adds only dependsOn&colon; site. The compiled regression rejects the original missing dependency and accepts the corrected template. Full runtime and IGA-002 workload acceptance remain separate open gates.
+- The failed attempt resource group and exact subscription deployment metadata were verified absent on 2026-10-18. Cleanup waited for terminal provisioning state and submitted each delete once; package upload, HTTP workload invocation and Graph grants never ran.
+
+**Review and authorization note:**
+
+Review IGA-008 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
 ## IGA-002: Qualify selected-profile plan/apply/retirement behavior
 
