@@ -336,6 +336,7 @@ A disposable staged native deployment failed because authsettingsV2 was submitte
 - Disposable staged deployment of commit 1376ece6e63dafb1a5c490ebe9e4086da22f554b in approved sub-mvp/tenant 847b5907-ca15-40f4-b171-eb18619dbfab failed with ResourceNotFound for the authsettingsV2 child before package upload. The compiled child lacked a site deployment dependency. No workload request or Graph grant occurred.
 - The corrected source adds only dependsOn&colon; site. The compiled regression rejects the original missing dependency and accepts the corrected template. Full runtime and IGA-002 workload acceptance remain separate open gates.
 - The failed attempt resource group and exact subscription deployment metadata were verified absent on 2026-10-18. Cleanup waited for terminal provisioning state and submitted each delete once; package upload, HTTP workload invocation and Graph grants never ran.
+- The corrected immutable source f66d9013056e2c8b79acf359b56d0cce29f615fd subsequently deployed successfully in a fresh disposable group. AuthsettingsV2 and the Function site both provisioned, and the actual authenticated runtime-only endpoint succeeded. Both attempts have verified group and subscription-deployment cleanup; source fix and hosted validation are retained in draft PR &num;27.
 
 **Review and authorization note:**
 
@@ -391,6 +392,7 @@ The pilot can reconcile immediately once permissions exist; plan-only and owners
 **Evidence:**
 
 - Merged PR &num;17 at current main adds IGA&lowbar;STAGED&lowbar;PILOT&lowbar;MODE to disable both timers and Logic Apps, suppress automatic Graph grants/postdeploy reconciliation, reject HTTP apply and retain explicit plan-only reports. The selected-profile apply, retirement and authorized live pilot acceptance in this item remain unproven, so it stays proposed.
+- 2026-10-18 bounded staged native qualification at source f66d9013056e2c8b79acf359b56d0cce29f615fd in approved sub-mvp&colon; the actual 97-file ZIP &lpar;SHA-256 2ece8b64fdca21e53f48a4941b2236bb2915a58bed3ec9d63351ea2c2ee5b618&rpar; deployed and the authorized runtime-only HTTP request returned 200 with PowerShell 7.6.5/.NET 10.0.11/Graph Authentication 2.38.0 and verified command bindings. Anonymous access returned 401. Both timers and both Logic Apps remained disabled; iga-state and iga-reports were empty. No Graph grant or reconciliation ran. The resource group and exact subscription deployment metadata were verified absent; global CLI context was unchanged. This closes only the selected startup/diagnostic evidence gap, not managed-identity Graph, permissions, plan/apply/retirement, durable reports, failure recovery or scheduled workload acceptance.
 
 **Review and authorization note:**
 
