@@ -12,7 +12,39 @@ azd env set IGA_AUTO_GRANT_GRAPH_PERMISSIONS false
 azd up
 ```
 
-Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP requests unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
+Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP reconciliation unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
+
+### Check runtime startup before Graph grants
+
+With staged-pilot mode enabled, an authorized caller can POST this body to the
+existing authenticated `/api/reconcile` endpoint:
+
+```json
+{"runtimeValidationOnly": true}
+```
+
+This explicit diagnostic imports the same vendored Graph authentication SDK
+used by reconciliation. It returns a bounded `runtimeValidationOnly` receipt
+with actual PowerShell, .NET and SDK versions plus verified command bindings.
+It requires PowerShell 7.6+/.NET 10+ and the existing API authentication policy;
+it does not authenticate the workload to Graph, read report storage, reconcile,
+write a report, grant a role or enable a timer/workflow.
+
+The option must be a JSON Boolean and cannot be combined with plan, report,
+solution or execution-mode selectors. Disabled staged-pilot mode returns 409;
+conflicting selectors or a malformed option return 400. Missing/corrupt SDK or
+binding failures use the existing sanitized 500 response. Missing or false
+`runtimeValidationOnly` preserves the ordinary request path.
+The diagnostic reloads the SDK and invalidates the worker's cached connection
+flag, so the next workload call must establish its identity again. Ordinary
+calls still reuse their connection until a reload.
+
+A successful deployed receipt qualifies this bounded startup/import path only.
+It does not prove managed-identity authentication, Graph permissions, plan/apply,
+retirement, storage or recovery behavior. Offline tests do not prove Azure host
+startup. Keep the selected-profile pilot gate open for those separate checks.
+The partial `azd-permissions.json` records that this diagnostic adds no grant;
+its explicit gaps do not represent a complete inventory for other IGA modes.
 
 After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
 
@@ -150,7 +182,8 @@ post-run summary for Azure Monitor; this switch is also off by default and sends
 no notification itself. Existing action groups remain the only configured alert
 delivery path.
 
-When present, `planOnly`, `operatorSummary`, and `notificationContract` must be
+When present, `planOnly`, `operatorSummary`, `notificationContract`, and
+`runtimeValidationOnly` must be
 JSON Booleans. Strings, numbers, nulls, arrays, and objects receive a fixed HTTP
 400 response before report storage is read or reconciliation is invoked.
 The request body itself must be one JSON object. JSON arrays, scalars, explicit

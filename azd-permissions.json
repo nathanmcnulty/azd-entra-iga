@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "solutionId": "azd-entra-iga",
+  "status": "implemented",
+  "coverage": "partial",
+  "reviewedOn": "2026-10-18",
+  "requirements": [],
+  "gaps": [
+    "This partial inventory covers only the new runtimeValidationOnly request: it adds no Graph, Storage or Azure RBAC grant. The existing configured API authentication/audience/application/principal policy remains required. No permission or consent is authorized by this metadata.",
+    "Other IGA modes are not inventoried here. Required Graph application roles remain profile/solution-specific and are resolved from src/config by scripts/Get-IgaRequiredGraphPermissions.ps1; their inventory, consent and effective-permission qualification remain open.",
+    "Azure deployment, workload storage, operator/API access, consent authority and cleanup permissions require a complete canonical inventory before this manifest can claim complete coverage."
+  ]
+}

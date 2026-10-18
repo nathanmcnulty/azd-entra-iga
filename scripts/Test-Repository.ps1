@@ -37,7 +37,7 @@ foreach ($profileId in @($foundation.defaultProfiles)) {
 }
 
 $coreModule = Import-Module (Join-Path $repoRoot 'src\modules\IgaCore\IgaCore.psm1') -Force -PassThru
-foreach ($helper in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Get-IgaManagedMetadata', 'Get-IgaRetryAfterSeconds', 'Save-IgaRunReport')) {
+foreach ($helper in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Get-IgaManagedMetadata', 'Get-IgaRetryAfterSeconds', 'Save-IgaRunReport', 'Import-IgaGraphModule')) {
     $exists = & $coreModule { param($Name) $null -ne (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue) } $helper
     if (-not $exists) { throw "Required private helper '$helper' is not defined at module scope." }
     if (Get-Command -Name $helper -ErrorAction SilentlyContinue) { throw "Private helper '$helper' leaked from module scope." }
@@ -81,6 +81,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed na
 if ($LASTEXITCODE -ne 0) { throw 'Permission bootstrap SDK validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFailurePrivacy.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaRuntime.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Runtime-only validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorSummary.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Operator summary validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
