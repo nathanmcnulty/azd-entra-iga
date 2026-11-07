@@ -122,7 +122,7 @@ try {
 
     # The actual shared loader must fail if the local SDK is missing/corrupt, even with a good SDK already loaded.
     New-Item -ItemType Directory -Path (Join-Path $fixture 'IgaCore') | Out-Null
-    Copy-Item $corePath, (Join-Path (Split-Path $corePath -Parent) 'IgaLease.ps1') -Destination (Join-Path $fixture 'IgaCore')
+    Copy-Item $corePath, (Join-Path (Split-Path $corePath -Parent) 'IgaLease.ps1'), (Join-Path (Split-Path $corePath -Parent) 'IgaPermissions.ps1') -Destination (Join-Path $fixture 'IgaCore')
     $isolatedCore = Import-Module (Join-Path $fixture 'IgaCore/IgaCore.psm1') -Force -PassThru
     foreach ($case in 'missing', 'corrupt') {
         if ($case -eq 'corrupt') {

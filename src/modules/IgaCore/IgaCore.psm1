@@ -6,6 +6,7 @@ $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
 $script:IgaReconciliationLock = $null
 . (Join-Path $PSScriptRoot 'IgaLease.ps1')
+. (Join-Path $PSScriptRoot 'IgaPermissions.ps1')
 
 function Read-IgaJsonFile {
     param(
@@ -1200,6 +1201,8 @@ function Get-IgaFoundationConfig {
         directSolutions = $directSolutions
         profileIds = $profileIds
         requiredGraphApplicationPermissions = @($foundation.requiredGraphApplicationPermissions)
+        secureAppRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'secureAppRequiredGraphApplicationPermissions')
+        catalogRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'catalogRequiredGraphApplicationPermissions')
         secureAppPoliciesEnabledByDefault = [bool]$foundation.secureAppPoliciesEnabledByDefault
         stateContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_STATE_CONTAINER_NAME)) { $env:IGA_STATE_CONTAINER_NAME } else { 'iga-state' }
         reportsContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_REPORTS_CONTAINER_NAME)) { $env:IGA_REPORTS_CONTAINER_NAME } else { 'iga-reports' }
@@ -2767,6 +2770,7 @@ function Invoke-IgaAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -2848,6 +2852,7 @@ function Invoke-IgaBridgeAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -3265,6 +3270,7 @@ function Invoke-IgaReconciliation {
 
     $foundation = Get-IgaFoundationConfig
     $solutions = Get-IgaSelectedSolutions -Foundation $foundation -RequestedSolutionIds $RequestedSolutionIds
+    $permissionFeatures = Get-IgaSelectionPermissionFeatures -Solutions $solutions
     $script:IgaContext = @{
         planOnly = $PlanOnly
         foundation = $foundation
@@ -3296,7 +3302,7 @@ function Invoke-IgaReconciliation {
             $foundation | Add-Member -NotePropertyName emergencyGroup -NotePropertyValue $emergencyGroup -Force
         }
 
-        $catalog = Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName
+        $catalog = if ($permissionFeatures.catalog) { Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName } else { $null }
 
         foreach ($solution in $solutions) {
             Add-IgaOperation -Action 'begin-solution' -Target $solution.id -Details $solution.kind
