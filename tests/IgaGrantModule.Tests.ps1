@@ -40,7 +40,8 @@ if ($ChildCase) {
             -ManagedIdentityResourceId '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' `
             -ExpectedSubscriptionId '11111111-1111-4111-8111-111111111111' `
             -ExpectedTenantId '22222222-2222-4222-8222-222222222222' `
-            -ResourceGroupName 'test-rg' -FunctionName 'test-function'
+            -ResourceGroupName 'test-rg' -FunctionName 'test-function' `
+            -ExpectedOperatorObjectId '77777777-7777-4777-8777-777777777777' -ExpectedOperatorAccount 'admin@example.test'
         if ($ChildCase -ne 'Empty') { throw 'The grant script unexpectedly completed.' }
         if ($global:tokenBoundaryReached) { throw 'Empty selection reached token acquisition.' }
     }
@@ -60,7 +61,7 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ('iga-grant-sdk-test-' + [Guid]:
 New-Item -ItemType Directory -Path "$fixture/scripts", "$fixture/src/modules", "$fixture/ambient/Microsoft.Graph.Authentication" -Force | Out-Null
 try {
     Copy-Item -LiteralPath (Join-Path $root 'src/config') -Destination "$fixture/src/config" -Recurse
-    foreach ($name in @('grant-graph-permissions.ps1', 'Get-IgaRequiredGraphPermissions.ps1', 'IgaOperatorTargetGuard.ps1')) {
+    foreach ($name in @('grant-graph-permissions.ps1', 'Get-IgaRequiredGraphPermissions.ps1', 'IgaOperatorTargetGuard.ps1', 'IgaOperatorGraphSession.ps1')) {
         Copy-Item -LiteralPath (Join-Path $root "scripts/$name") -Destination "$fixture/scripts/$name"
     }
     Copy-Item -LiteralPath (Join-Path $root 'src/modules/Microsoft.Graph.Authentication.integrity.json') -Destination "$fixture/src/modules/"

@@ -7,7 +7,9 @@ param(
     [Parameter(Mandatory)][string]$ExpectedTenantId,
     [Parameter(Mandatory)][string]$ResourceGroupName,
     [Parameter(Mandatory)][string]$FunctionName,
-    [Parameter(Mandatory)][string]$ManagedIdentityResourceId
+    [Parameter(Mandatory)][string]$ManagedIdentityResourceId,
+    [string]$ExpectedOperatorObjectId = $env:IGA_EXPECTED_OPERATOR_OBJECT_ID,
+    [string]$ExpectedOperatorAccount = $env:IGA_EXPECTED_OPERATOR_ACCOUNT
 )
 
 Set-StrictMode -Version Latest
@@ -37,10 +39,11 @@ $graphVersion = [version]$graphIntegrity.version
 $graphModulePath = Join-Path (Join-Path (Join-Path $modulesRoot 'Microsoft.Graph.Authentication') $graphVersion.ToString()) 'Microsoft.Graph.Authentication.psd1'
 Import-Module $graphModulePath -RequiredVersion $graphVersion -Force
 
+. (Join-Path $PSScriptRoot 'IgaOperatorGraphSession.ps1')
+$operatorId = ConvertTo-IgaRequiredGuid $ExpectedOperatorObjectId 'ExpectedOperatorObjectId'
+if ($ExpectedOperatorAccount -notmatch '^[^@\s]+@[^@\s]+$') { throw 'ExpectedOperatorAccount must be an explicit user principal name.' }
 $graphAccessToken = Get-IgaScopedAccessToken -Resource 'https://graph.microsoft.com' -ExpectedSubscriptionId $ExpectedSubscriptionId -ExpectedTenantId $ExpectedTenantId
-
-$secureGraphAccessToken = ConvertTo-SecureString $graphAccessToken -AsPlainText -Force
-Connect-MgGraph -AccessToken $secureGraphAccessToken -NoWelcome | Out-Null
+Connect-IgaOperatorGraphSession -AccessToken $graphAccessToken -ExpectedTenantId $ExpectedTenantId -ExpectedOperatorObjectId $operatorId -ExpectedOperatorAccount $ExpectedOperatorAccount
 
 $graphServicePrincipal = (Invoke-MgGraphRequest -Method GET -Uri "/v1.0/servicePrincipals?`$filter=appId eq '00000003-0000-0000-c000-000000000000'&`$select=id,appRoles").value | Select-Object -First 1
 if ($null -eq $graphServicePrincipal) {
@@ -77,6 +80,8 @@ foreach ($permissionName in $requiredPermissions) {
     }
 
     Assert-IgaFunctionTarget @guardParameters | Out-Null
+    Assert-IgaOperatorToken -AccessToken $graphAccessToken -ExpectedTenantId $ExpectedTenantId -ExpectedOperatorObjectId $operatorId
+    Assert-IgaOperatorGraphProbe -ExpectedOperatorObjectId $operatorId -ExpectedOperatorAccount $ExpectedOperatorAccount
     Invoke-MgGraphRequest -Method POST -Uri "/v1.0/servicePrincipals/$ManagedIdentityPrincipalId/appRoleAssignments" -Body $body | Out-Null
     Write-Host "Granted Graph permission: $permissionName"
 }

@@ -16,7 +16,11 @@ On Linux Flex Consumption, PowerShell managed dependencies are not supported for
 
 The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
 
-This runtime dependency is distinct from the optional `graph-delegated-authentication` component in `azd-reference`. That component coordinates an operator-selected delegated Graph session; it is not vendored or used here. The current permission-grant script imports the pinned SDK, obtains a Microsoft Graph token from the selected Azure CLI session, and passes that token to `Connect-MgGraph`. Replacing that route requires an explicit trusted tenant, expected administrator account, delegated scope set, harmless read-only probe, interaction policy, and inherited-context replacement policy. No component lock or unused coordinator code is added before those choices are reviewed.
+This runtime dependency is distinct from the optional `graph-delegated-authentication` component in `azd-reference`. That component coordinates an operator-selected delegated Graph session; it is not vendored or used here. The permission-grant script retains its local, subscription-bound Azure CLI cached-token path; it does not adopt the separate coordinator or add a component lock. Supply the trusted tenant/subscription and exact Function/identity selectors explicitly. Also supply `-ExpectedOperatorObjectId` and `-ExpectedOperatorAccount`, or private process environment values `IGA_EXPECTED_OPERATOR_OBJECT_ID` and `IGA_EXPECTED_OPERATOR_ACCOUNT`; automatic post-provision grants use the same environment values. Missing selectors fail closed. Run the grant tool in a fresh PowerShell process: any inherited Graph context is refused without replacement.
+
+Before Graph requests, the token must match the expected tenant/object, Global Graph audience and current validity, and contain delegated `AppRoleAssignment.ReadWrite.All`, an application-read scope (`Application.Read.All`, `Application.ReadWrite.All`, `Directory.Read.All` or `Directory.ReadWrite.All`) and a self-read scope (`User.Read`, `User.Read.All`, `User.ReadWrite` or `User.ReadWrite.All`). Existing broader listed alternatives are accepted; the tool never requests scopes, starts a login, switches accounts or obtains consent. These operator scopes are separate from the Function application roles below. The [Graph assignment API documents its permission requirements](https://learn.microsoft.com/en-us/graph/api/serviceprincipal-post-approleassignments).
+
+The pinned SDK must establish a Global, Process-scoped UserProvidedAccessToken context. A fixed GET `/v1.0/me?$select=id,userPrincipalName` must return the expected object and account before grant enumeration and again immediately before each assignment POST, alongside renewed token-validity and exact ARM-target checks. Graph validates the bearer token; local claim checks do not verify a signature or prove effective administrator roles. A mismatch, read failure or expiry stops the operation without an alternate authentication route. No token or raw probe result is logged. Offline tests do not prove live consent or native workload behavior.
 
 The managed identity's Microsoft Graph **application** permissions follow the enabled selection:
 
@@ -45,7 +49,9 @@ pwsh .\scripts\grant-graph-permissions.ps1 `
   -ManagedIdentityResourceId <exact-managed-identity-resource-id> `
   -ExpectedSubscriptionId <selected-subscription-id> `
   -ExpectedTenantId <expected-tenant-id> `
-  -ResourceGroupName <resource-group> -FunctionName <function-name>
+  -ResourceGroupName <resource-group> -FunctionName <function-name> `
+  -ExpectedOperatorObjectId $env:IGA_EXPECTED_OPERATOR_OBJECT_ID `
+  -ExpectedOperatorAccount $env:IGA_EXPECTED_OPERATOR_ACCOUNT
 ```
 
 If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook will attempt that step automatically during `azd up`. The grant step now resolves the selected profiles and solutions first, so optional device permissions are only requested when those solutions are enabled.

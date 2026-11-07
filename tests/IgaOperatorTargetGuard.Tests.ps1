@@ -50,6 +50,7 @@ function Reset-Tripwires {
     $global:subscriptionReads = 0
     $global:testMode = 'valid'
     $global:expectedTokenResource = 'api://iga-test'
+    $global:operatorSessionConnected = $false
 }
 
 function az {
@@ -70,7 +71,13 @@ function az {
         }
         $global:LASTEXITCODE = 0
         $tokenTenant = if ($global:testMode -eq 'wrong-token') { '99999999-9999-4999-8999-999999999999' } else { $global:fixtureTenantId }
-        return @{ accessToken = 'fixture-token'; subscription = $global:fixtureSubscriptionId; tenant = $tokenTenant } | ConvertTo-Json -Compress
+        $token = 'fixture-token'
+        if ($global:expectedTokenResource -eq 'https://graph.microsoft.com') {
+            $claims = @{tid=$global:fixtureTenantId;oid='77777777-7777-4777-8777-777777777777';aud='https://graph.microsoft.com';exp=[DateTimeOffset]::UtcNow.AddHours(1).ToUnixTimeSeconds();scp='AppRoleAssignment.ReadWrite.All Application.Read.All User.Read'} | ConvertTo-Json -Compress
+            $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($claims)).TrimEnd('=').Replace('+','-').Replace('/','_')
+            $token = 'fixture.' + $payload + '.fixture'
+        }
+        return @{ accessToken = $token; subscription = $global:fixtureSubscriptionId; tenant = $tokenTenant } | ConvertTo-Json -Compress
     }
     if ($arguments[0] -ne 'rest') { throw "Unexpected Azure CLI call: $($arguments -join ' ')" }
     $global:armCalls++
@@ -180,10 +187,15 @@ try {
     . (Join-Path $root 'scripts/Get-IgaRequiredGraphPermissions.ps1')
     $grantPermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot (Join-Path $root 'src/config'))
     function Import-Module { param($Name, $RequiredVersion, [switch]$Force) }
-    function Connect-MgGraph { param($AccessToken, [switch]$NoWelcome) }
+    function Connect-MgGraph { param($AccessToken, [switch]$NoWelcome, $ClientTimeout, $ErrorAction) $global:operatorSessionConnected = $true }
+    function Get-MgContext { if ($global:operatorSessionConnected) { [pscustomobject]@{ContextScope='Process';AuthType='UserProvidedAccessToken';Environment='Global'} } }
     function Invoke-MgGraphRequest {
-        param([string]$Method, [string]$Uri, $Body)
+        param([string]$Method, [string]$Uri, $Body, $OutputType, $ErrorAction)
         $global:graphCalls++
+        if ($Uri -ceq '/v1.0/me?$select=id,userPrincipalName') {
+            $account = if ($global:testMode -eq 'probe-after-write' -and $global:graphPosts -gt 0) { 'other@example.test' } else { 'admin@example.test' }
+            return @{id='77777777-7777-4777-8777-777777777777';userPrincipalName=$account}
+        }
         if ($Method -eq 'POST') { $global:graphPosts++; return @{} }
         if ($Uri -like '*?*appId*') {
             $index = 0
@@ -200,11 +212,28 @@ try {
         & (Join-Path $root 'scripts/grant-graph-permissions.ps1') `
             -ManagedIdentityPrincipalId $principalId -ManagedIdentityResourceId $identityId `
             -ExpectedSubscriptionId $subscriptionId -ExpectedTenantId $tenantId `
-            -ResourceGroupName $resourceGroup -FunctionName $functionName | Out-Null
+            -ResourceGroupName $resourceGroup -FunctionName $functionName `
+            -ExpectedOperatorObjectId '77777777-7777-4777-8777-777777777777' -ExpectedOperatorAccount 'admin@example.test' | Out-Null
     }
     catch { $rejected = $true }
     if (-not $rejected -or $global:graphPosts -ne 1 -or $global:accountSetCalls -ne 0) {
         throw "Graph grant did not stop later writes when the fresh subscription state changed after the first POST (rejected=$rejected, posts=$global:graphPosts, calls=$global:graphCalls, ARM=$global:armCalls)."
+    }
+
+    Reset-Tripwires
+    $global:testMode = 'probe-after-write'
+    $global:expectedTokenResource = 'https://graph.microsoft.com'
+    $rejected = $false
+    try {
+        & (Join-Path $root 'scripts/grant-graph-permissions.ps1') `
+            -ManagedIdentityPrincipalId $principalId -ManagedIdentityResourceId $identityId `
+            -ExpectedSubscriptionId $subscriptionId -ExpectedTenantId $tenantId `
+            -ResourceGroupName $resourceGroup -FunctionName $functionName `
+            -ExpectedOperatorObjectId '77777777-7777-4777-8777-777777777777' -ExpectedOperatorAccount 'admin@example.test' | Out-Null
+    }
+    catch { $rejected = $true }
+    if (-not $rejected -or $global:graphPosts -ne 1 -or $global:accountSetCalls -ne 0) {
+        throw 'Graph grant did not stop later writes when the administrator probe changed after the first POST.'
     }
 
     Write-Output 'IGA operator target guards passed (fresh ARM, exact Function/UAMI, scoped token, and write tripwires).'
