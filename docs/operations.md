@@ -99,7 +99,9 @@ pwsh .\scripts\grant-graph-permissions.ps1 `
   -ExpectedSubscriptionId $subscriptionId `
   -ExpectedTenantId $tenantId `
   -ResourceGroupName $resourceGroup `
-  -FunctionName $functionName
+  -FunctionName $functionName `
+  -ExpectedOperatorObjectId $env:IGA_EXPECTED_OPERATOR_OBJECT_ID `
+  -ExpectedOperatorAccount $env:IGA_EXPECTED_OPERATOR_ACCOUNT
 ```
 
 Invoke the authenticated endpoint with `planOnly=true`:

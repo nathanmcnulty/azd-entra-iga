@@ -187,6 +187,7 @@ The repository integrity-locks the upstream Microsoft.Graph.Authentication 2.38.
 - azd-components.lock.json &lpar;only after functional coordinator adoption is selected&rpar;
 - azd-permissions.json &lpar;only with reviewed delegated scopes&rpar;
 - docs/
+- scripts/IgaOperatorGraphSession.ps1
 
 **Acceptance:**
 
@@ -214,13 +215,17 @@ The repository integrity-locks the upstream Microsoft.Graph.Authentication 2.38.
 - README.md
 - https&colon;//github.com/nathanmcnulty/azd-entra-iga/issues/14
 - https&colon;//github.com/nathanmcnulty/azd-entra-iga/pull/15
+- scripts/IgaOperatorGraphSession.ps1
+- tests/IgaOperatorGraphSession.Tests.ps1
+- https&colon;//github.com/nathanmcnulty/azd-entra-iga/issues/31
 
 **Evidence:**
 
 - At main 7799e494d5138bbaf9a4796e21406afa37c88140, all 58 tracked Microsoft.Graph.Authentication 2.38.0 runtime files match the solution-owned integrity manifest by path, byte length, and SHA-256. Merged PR &num;15 restored the required format file and clean-checkout import proof.
 - The repository has no azd-components.lock.json and no scripts/vendor/Azd.GraphAuthentication targets. Canonical graph-delegated-authentication 0.1.1 remains byte-identical at immutable revision bc2cf2aad4ff5ebadabe8fd0f0efcf71d94d0e0f &lpar;PowerShell manifest SHA-256 624c237687850a27d748c0af46ed09f289ebf3a5ef18c72761f5a9162c41f696; module SHA-256 f727f0680a6f11be057d5a0993c6fec9917d7de8870685427a5ec8ca4d739b5e&rpar;, but it is not adopted here.
-- The current grant script imports the pinned SDK, obtains a Graph token through Azure CLI, and calls Connect-MgGraph -AccessToken. It has no explicit tenant, expected-account, delegated-scope, probe, interaction, or context-replacement contract, so functional coordinator adoption remains a product and security decision.
+- Before the target-guard/session candidates, the grant tool imported the pinned SDK and used an Azure CLI Graph token without a tenant/account/scope/probe/context-replacement contract. This is historical evidence, superseded by the candidate below.
 - Fixed a reproduced bootstrap import defect in the source candidate based on 0be709a9142c01b1449a00ea70361ab24265dd28&colon; grant-graph-permissions.ps1 now resolves the versioned SDK manifest from the solution-owned integrity version and requires that version. Two clean PowerShell 7.6.6 process fixtures pass&colon; the exact pinned SDK reaches only a stubbed token boundary, and a missing vendored module fails without loading a hostile ambient SDK. No SDK bytes, permissions, authentication route, staged defaults, coordinator adoption, token request or Graph operation changed. IGA-004 remains proposed for its separate tenant/account/scope/probe decisions.
+- The issue31 candidate retains the local subscription-bound cached-token path, with explicit administrator object/account selectors, tenant/object/Graph-audience/validity/delegated-scope checks, refusal of inherited Graph contexts, and a fixed /me identity probe before enumeration and every grant POST. It adds no coordinator lock, login, requested scope, consent or SDK byte change. Thirty-one offline session assertions and actual-entrypoint write tripwires pass. A separately authorized read-only check of the actual helper and pinned SDK accepted the trusted operator with Process/UserProvidedAccessToken/Global context and matching fixed /me result; the grant tool and tenant workload were not invoked. New independent review and native grant/workload acceptance remain open; do not infer consent or effective administrator authority from this source pass.
 
 **Review and authorization note:**
 

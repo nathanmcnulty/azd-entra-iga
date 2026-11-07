@@ -27,7 +27,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -61,7 +61,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -95,7 +95,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -129,7 +129,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -163,7 +163,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -197,7 +197,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -231,7 +231,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -265,7 +265,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -299,7 +299,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -333,7 +333,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -367,7 +367,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -401,7 +401,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -435,7 +435,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -465,7 +465,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "30f8e8ffc4642b6e24fc5268de6cb50ae99f748f68950e04a7fde992ae146de5"
+          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
         },
         {
           "path": "src/config/profiles.json",
@@ -557,7 +557,7 @@
   "gaps": [
     "This inventory describes current source declarations, not a least-privilege recommendation, consent approval, effective permission proof or authorization to grant anything. No runtime or grant path consumes this metadata.",
     "The runtimeValidationOnly diagnostic adds no Graph, Storage or Azure RBAC grant. Its existing API audience/application/principal authentication policy remains required.",
-    "Foundation Graph roles are always included by the current resolver, even for an explicitly empty solution selection; role minimization remains a separate design and review task. Staged mode suppresses automatic Graph grants but does not change the declared role set.",
+    "Graph application roles follow the enabled selection: empty selects none; secure-app and access-catalog foundation roles are conditional. This is a source contract, not consent or native acceptance.",
     "Deployment authority to create resources and role assignments, operator ARM subscription/Function/managed-identity preflight reads, operator delegated Graph permissions and Entra consent authority, API caller access and tenant cleanup permissions are not fully inventoried.",
     "The resource-scoped Azure RBAC assignments are recorded as declared in Bicep; their least-privilege adequacy, managed-identity access, workload execution and all selected-profile Graph roles still require separate live qualification.",
     "Selected-permission and conditional-catalog changes have local source validation only; new independent review and native workload acceptance remain required. This manifest is not consent authorization."
