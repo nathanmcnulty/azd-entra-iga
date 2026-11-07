@@ -18,14 +18,16 @@ The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery so
 
 This runtime dependency is distinct from the optional `graph-delegated-authentication` component in `azd-reference`. That component coordinates an operator-selected delegated Graph session; it is not vendored or used here. The current permission-grant script imports the pinned SDK, obtains a Microsoft Graph token from the selected Azure CLI session, and passes that token to `Connect-MgGraph`. Replacing that route requires an explicit trusted tenant, expected administrator account, delegated scope set, harmless read-only probe, interaction policy, and inherited-context replacement policy. No component lock or unused coordinator code is added before those choices are reviewed.
 
-The managed identity needs Microsoft Graph **application** permissions for the enabled solutions:
+The managed identity's Microsoft Graph **application** permissions follow the enabled selection:
 
-- `Application.ReadWrite.All`
-- `AppRoleAssignment.ReadWrite.All`
-- `EntitlementManagement.ReadWrite.All`
-- `Group.ReadWrite.All`
-- `GroupMember.Read.All`
-- `User.Read.All`
+| Selection | Permissions |
+| --- | --- |
+| Any non-empty selection | `Group.ReadWrite.All`, `GroupMember.Read.All`, `User.Read.All` |
+| At least one secure-app solution | Also `Application.ReadWrite.All` and `AppRoleAssignment.ReadWrite.All` |
+| Secure-app or enabled user-group access-package sync | Also `EntitlementManagement.ReadWrite.All` |
+| Explicitly empty profiles and solutions | No roles; the grant tool stops before SDK import or Graph token acquisition |
+
+The default `starter-core` selection retains its existing six-role set. A department-only selection requests the three group/user roles and does not read or create an access catalog. A user-group solution with access-package sync adds entitlement management without adding application or app-role write authority. Device-based access-package sync is rejected before reconciliation effects. Conditional foundation declarations are shared by the grant resolver and runtime catalog selection; they do not authorize consent.
 
 These app roles are not granted by Azure RBAC or by the feature-operation roles. The tenant-wide Graph consent/assignment step must be completed by a **Global Administrator or Privileged Role Administrator**. If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook attempts the step with a Microsoft Graph token obtained from the selected Azure CLI session; if it is disabled, use the staged procedure in [operations](operations.md#staged-plan-only-deployment) before enabling reconciliation.
 
@@ -33,15 +35,22 @@ When you enable `device-attribute-core`, the grant script also adds:
 
 - `Device.Read.All`
 
-When `IGA_PIM_GROUP_CONFIG_JSON` contains a configuration, the grant script also adds `PrivilegedAccess.ReadWrite.AzureADGroup`. PIM for Groups additionally depends on tenant licensing, API availability, and the caller's effective authorization. Those limitations are recorded as capability results and do not abort unrelated reconciliation.
+When `IGA_PIM_GROUP_CONFIG_JSON` contains a configuration for a selected secure-app solution, the grant script also adds `PrivilegedAccess.ReadWrite.AzureADGroup`. Unselected configurations add no role. PIM for Groups additionally depends on tenant licensing, API availability, and the caller's effective authorization. Those limitations are recorded as capability results and do not abort unrelated reconciliation.
 
 Use the provided script after deployment if you want to grant them from your workstation:
 
 ```powershell
-pwsh .\scripts\grant-graph-permissions.ps1 -ManagedIdentityPrincipalId <principal-id>
+pwsh .\scripts\grant-graph-permissions.ps1 `
+  -ManagedIdentityPrincipalId <principal-id> `
+  -ManagedIdentityResourceId <exact-managed-identity-resource-id> `
+  -ExpectedSubscriptionId <selected-subscription-id> `
+  -ExpectedTenantId <expected-tenant-id> `
+  -ResourceGroupName <resource-group> -FunctionName <function-name>
 ```
 
 If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook will attempt that step automatically during `azd up`. The grant step now resolves the selected profiles and solutions first, so optional device permissions are only requested when those solutions are enabled.
+
+The tool adds missing selected roles; it does not revoke existing grants. Review legacy assignments separately rather than treating a narrower selection as automatic cleanup. Source/inventory validation does not establish effective managed-identity access or a native workload pass.
 
 ## Workload identities
 

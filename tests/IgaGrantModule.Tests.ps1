@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 [CmdletBinding()]
 param(
-    [ValidateSet('Pinned', 'Missing')][string]$ChildCase,
+    [ValidateSet('Pinned', 'Missing', 'Empty')][string]$ChildCase,
     [string]$FixtureRoot
 )
 
@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $expectedVersion = [version](Get-Content -LiteralPath (Join-Path $root 'src/modules/Microsoft.Graph.Authentication.integrity.json') -Raw | ConvertFrom-Json).version
 if ($ChildCase) {
+    if ($ChildCase -eq 'Empty') { $env:IGA_PROFILE_IDS = ''; $env:IGA_SOLUTION_IDS = '' }
     $global:tokenBoundaryReached = $false
     function az {
         if ($args[0] -eq 'rest') {
@@ -40,10 +41,12 @@ if ($ChildCase) {
             -ExpectedSubscriptionId '11111111-1111-4111-8111-111111111111' `
             -ExpectedTenantId '22222222-2222-4222-8222-222222222222' `
             -ResourceGroupName 'test-rg' -FunctionName 'test-function'
-        throw 'The grant script unexpectedly completed.'
+        if ($ChildCase -ne 'Empty') { throw 'The grant script unexpectedly completed.' }
+        if ($global:tokenBoundaryReached) { throw 'Empty selection reached token acquisition.' }
     }
     catch {
-        if ($ChildCase -eq 'Pinned') {
+        if ($ChildCase -eq 'Empty') { throw }
+        elseif ($ChildCase -eq 'Pinned') {
             if (-not $global:tokenBoundaryReached -or $_.Exception.Message -ne 'OFFLINE_TOKEN_BOUNDARY') { throw }
         } elseif ($global:tokenBoundaryReached -or $_.FullyQualifiedErrorId -ne 'Modules_ModuleWithVersionNotFound,Microsoft.PowerShell.Commands.ImportModuleCommand') {
             throw
@@ -61,9 +64,11 @@ try {
         Copy-Item -LiteralPath (Join-Path $root "scripts/$name") -Destination "$fixture/scripts/$name"
     }
     Copy-Item -LiteralPath (Join-Path $root 'src/modules/Microsoft.Graph.Authentication.integrity.json') -Destination "$fixture/src/modules/"
+    New-Item -ItemType Directory -Path "$fixture/src/modules/IgaCore" | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'src/modules/IgaCore/IgaPermissions.ps1') -Destination "$fixture/src/modules/IgaCore/"
     "throw 'AMBIENT_SDK_IMPORTED'" | Set-Content -LiteralPath "$fixture/ambient/Microsoft.Graph.Authentication/Microsoft.Graph.Authentication.psm1"
     "@{ ModuleVersion = '$expectedVersion'; RootModule = 'Microsoft.Graph.Authentication.psm1' }" | Set-Content -LiteralPath "$fixture/ambient/Microsoft.Graph.Authentication/Microsoft.Graph.Authentication.psd1"
-    foreach ($case in @('Pinned', 'Missing')) {
+    foreach ($case in @('Pinned', 'Missing', 'Empty')) {
         & (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -ChildCase $case -FixtureRoot $fixture
         if ($LASTEXITCODE -ne 0) { throw "SDK bootstrap fixture failed: $case" }
     }

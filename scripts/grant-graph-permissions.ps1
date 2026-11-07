@@ -27,6 +27,10 @@ Assert-IgaFunctionTarget @guardParameters | Out-Null
 $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
 . (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
 $requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot
+if (@($requiredPermissions).Count -eq 0) {
+    Write-Host 'No enabled solutions; no Graph permissions to grant.'
+    return
+}
 $modulesRoot = Join-Path (Join-Path $repoRoot 'src') 'modules'
 $graphIntegrity = Get-Content -LiteralPath (Join-Path $modulesRoot 'Microsoft.Graph.Authentication.integrity.json') -Raw | ConvertFrom-Json
 $graphVersion = [version]$graphIntegrity.version

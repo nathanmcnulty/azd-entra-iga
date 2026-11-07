@@ -4,12 +4,16 @@
     "starter-core"
   ],
   "requiredGraphApplicationPermissions": [
-    "Application.ReadWrite.All",
-    "AppRoleAssignment.ReadWrite.All",
-    "EntitlementManagement.ReadWrite.All",
     "Group.ReadWrite.All",
     "GroupMember.Read.All",
     "User.Read.All"
+  ],
+  "secureAppRequiredGraphApplicationPermissions": [
+    "Application.ReadWrite.All",
+    "AppRoleAssignment.ReadWrite.All"
+  ],
+  "catalogRequiredGraphApplicationPermissions": [
+    "EntitlementManagement.ReadWrite.All"
   ],
   "secureAppPoliciesEnabledByDefault": false
 }

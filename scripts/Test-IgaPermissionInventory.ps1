@@ -32,38 +32,50 @@ $solutions = @(Get-ChildItem (Join-Path $config 'solutions') -Filter '*.json' | 
 . (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
 $graph = @($inventory.requirements | Where-Object { $_.kind -ceq 'application' -and $_.principal -ceq 'workload' -and $_.phase -ceq 'runtime' })
 if ($graph.Count -ne @($inventory.requirements | Where-Object kind -eq 'application').Count) { throw 'Unexpected Graph role principal or phase.' }
-$validFeatures = @('foundation','pim-for-groups') + @($solutions.id)
+$validFeatures = @('foundation','secure-apps','access-catalog','pim-for-groups') + @($solutions.id)
 foreach ($requirement in $graph) {
     if ($requirement.resource -cne 'https://graph.microsoft.com' -or $requirement.scope -cne 'tenant' -or $requirement.feature -cnotin $validFeatures) { throw 'Unknown Graph role resource, scope or feature.' }
-    $expectedEvidence = @('scripts/Get-IgaRequiredGraphPermissions.ps1','scripts/grant-graph-permissions.ps1','src/config/profiles.json')
-    if ($requirement.feature -ceq 'foundation') { $expectedEvidence += 'src/config/foundation.json' }
+    $expectedEvidence = @('scripts/Get-IgaRequiredGraphPermissions.ps1','scripts/grant-graph-permissions.ps1','src/config/profiles.json','src/modules/IgaCore/IgaPermissions.ps1')
+    if ($requirement.feature -cin @('foundation','secure-apps','access-catalog')) { $expectedEvidence += 'src/config/foundation.json' }
     elseif ($requirement.feature -cne 'pim-for-groups') { $expectedEvidence += "src/config/solutions/$($requirement.feature).json" }
     if (@(Compare-Object $expectedEvidence @($requirement.evidence.path) -CaseSensitive).Count) { throw 'Graph requirement is not bound to its declaration and resolver sources.' }
 }
 $defaultSolutions = @($profiles | Where-Object id -In $foundation.defaultProfiles | ForEach-Object solutions)
+$defaultSecure = @($solutions | Where-Object { $_.id -in $defaultSolutions -and $_.kind -eq 'secure-app-package' }).Count -gt 0
+$defaultSync = @($solutions | Where-Object { $_.id -in $defaultSolutions -and $null -ne $_.PSObject.Properties['enableAccessPackageSync'] -and $_.enableAccessPackageSync }).Count -gt 0
 foreach ($requirement in $graph) {
-    $expectedDefault = $requirement.feature -ceq 'foundation' -or $requirement.feature -cin $defaultSolutions
+    $expectedDefault = $requirement.feature -ceq 'foundation' -or $requirement.feature -cin $defaultSolutions -or ($requirement.feature -ceq 'secure-apps' -and $defaultSecure) -or ($requirement.feature -ceq 'access-catalog' -and ($defaultSecure -or $defaultSync))
     if ($requirement.defaultEnabled -isnot [bool] -or $requirement.defaultEnabled -ne $expectedDefault) { throw 'Graph feature default metadata drifted.' }
 }
 function Assert-RoleSet([string[]]$Expected, [string[]]$Features) {
     $actual = @($graph | Where-Object feature -CIn $Features | ForEach-Object permission | Sort-Object -Unique)
     if (@(Compare-Object @($Expected | Sort-Object -Unique) $actual -CaseSensitive).Count) { throw "Permission inventory differs from actual resolver for: $($Features -join ', ')" }
 }
+function Get-InventoryFeatures([string[]]$Ids) {
+    if ($Ids.Count -eq 0) { return @() }
+    $features = @('foundation') + $Ids
+    $selected = @($solutions | Where-Object id -in $Ids)
+    $secure = @($selected | Where-Object kind -eq 'secure-app-package').Count -gt 0
+    $sync = @($selected | Where-Object { $null -ne $_.PSObject.Properties['enableAccessPackageSync'] -and $_.enableAccessPackageSync }).Count -gt 0
+    if ($secure) { $features += 'secure-apps' }
+    if ($secure -or $sync) { $features += 'access-catalog' }
+    $features
+}
 $cases = 0
 $default = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds '' -SolutionIds '' -PimGroupConfigJson '' -ProfileSelectionWasProvided $false
-Assert-RoleSet $default (@('foundation') + $defaultSolutions); $cases++
+Assert-RoleSet $default @(Get-InventoryFeatures $defaultSolutions); $cases++
 foreach ($profile in $profiles) {
     $resolved = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds $profile.id -SolutionIds '' -PimGroupConfigJson '' -ProfileSelectionWasProvided $true
-    Assert-RoleSet $resolved (@('foundation') + @($profile.solutions)); $cases++
+    Assert-RoleSet $resolved @(Get-InventoryFeatures @($profile.solutions)); $cases++
 }
 foreach ($solution in $solutions) {
     $resolved = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds '' -SolutionIds $solution.id -PimGroupConfigJson '' -ProfileSelectionWasProvided $true
-    Assert-RoleSet $resolved @('foundation',$solution.id); $cases++
+    Assert-RoleSet $resolved @(Get-InventoryFeatures @($solution.id)); $cases++
 }
 $empty = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds '' -SolutionIds '' -PimGroupConfigJson '' -ProfileSelectionWasProvided $true
-Assert-RoleSet $empty @('foundation'); $cases++
-$pim = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds '' -SolutionIds '' -PimGroupConfigJson '[{"solutionId":"secure-app-azure-cli"}]' -ProfileSelectionWasProvided $true
-Assert-RoleSet $pim @('foundation','pim-for-groups'); $cases++
+Assert-RoleSet $empty @(); $cases++
+$pim = Get-IgaRequiredGraphPermissions -ConfigRoot $config -ProfileIds '' -SolutionIds 'secure-app-azure-cli' -PimGroupConfigJson '[{"solutionId":"secure-app-azure-cli"}]' -ProfileSelectionWasProvided $true
+Assert-RoleSet $pim (@(Get-InventoryFeatures @('secure-app-azure-cli')) + 'pim-for-groups'); $cases++
 
 # This verifies declarations in the maintained template, not Azure role semantics.
 $rbac = Get-Content -Raw (Join-Path $root 'infra/app/rbac.bicep')
