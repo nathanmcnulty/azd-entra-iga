@@ -41,18 +41,7 @@ When you enable `device-attribute-core`, the grant script also adds:
 
 When `IGA_PIM_GROUP_CONFIG_JSON` contains a configuration for a selected secure-app solution, the grant script also adds `PrivilegedAccess.ReadWrite.AzureADGroup`. Unselected configurations add no role. PIM for Groups additionally depends on tenant licensing, API availability, and the caller's effective authorization. Those limitations are recorded as capability results and do not abort unrelated reconciliation.
 
-Use the provided script after deployment if you want to grant them from your workstation:
-
-```powershell
-pwsh .\scripts\grant-graph-permissions.ps1 `
-  -ManagedIdentityPrincipalId <principal-id> `
-  -ManagedIdentityResourceId <exact-managed-identity-resource-id> `
-  -ExpectedSubscriptionId <selected-subscription-id> `
-  -ExpectedTenantId <expected-tenant-id> `
-  -ResourceGroupName <resource-group> -FunctionName <function-name> `
-  -ExpectedOperatorObjectId $env:IGA_EXPECTED_OPERATOR_OBJECT_ID `
-  -ExpectedOperatorAccount $env:IGA_EXPECTED_OPERATOR_ACCOUNT
-```
+Follow the [staged grant procedure](operations.md#review-and-grant-graph-roles) to pass the reviewed deployment selection and verify the exact Function, managed identity and operator before granting roles.
 
 If `IGA_AUTO_GRANT_GRAPH_PERMISSIONS=true`, the post-provision hook will attempt that step automatically during `azd up`. The grant step now resolves the selected profiles and solutions first, so optional device permissions are only requested when those solutions are enabled.
 

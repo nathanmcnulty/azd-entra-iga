@@ -37,6 +37,37 @@ $sync.enableAccessPackageSync = $true; $sync.objectType = 'device'; $refused = $
 try { Get-IgaSelectedGraphPermissions -Foundation $foundation -Solutions @($sync) | Out-Null } catch { $refused = $true }
 $checks++; if (-not $refused) { throw 'Device access-package sync was accepted.' }
 
+$module = Import-Module (Join-Path $root 'src/modules/IgaCore/IgaCore.psm1') -Force -PassThru
+& $module {
+    $foundation = [pscustomobject]@{
+        profileIds = @('starter-core')
+        directSolutions = @('dynamic-device-enrollment-profile')
+    }
+    $configured = @(Get-IgaSelectedSolutions -Foundation $foundation)
+    $empty = @(Get-IgaSelectedSolutions -Foundation $foundation -RequestedSolutionIds @())
+    if ($configured.Count -lt 2 -or ($configured.id -join ',') -cne ($empty.id -join ',')) {
+        throw 'An empty request must use the configured profile and direct selection.'
+    }
+    $subset = @(Get-IgaSelectedSolutions -Foundation $foundation -RequestedSolutionIds @('DYNAMIC-DEVICE-ENROLLMENT-PROFILE', 'dynamic-device-enrollment-profile'))
+    if ($subset.Count -ne 1 -or $subset[0].id -cne 'dynamic-device-enrollment-profile') {
+        throw 'An enabled subset must be selected case-insensitively and deduplicated.'
+    }
+
+    Set-Item Function:Get-IgaFoundationConfig { [pscustomobject]@{ profileIds = @(); directSolutions = @('dynamic-department') } }
+    Set-Item Function:Enter-IgaReconciliationLock { throw 'Selection validation must run before lease acquisition.' }
+    $refused = $false
+    try {
+        Invoke-IgaReconciliation -PlanOnly $true -RequestedSolutionIds @('dynamic-department', 'dynamic-device-enrollment-profile') | Out-Null
+    }
+    catch [System.ArgumentException] {
+        if ($_.Exception.ParamName -cne 'RequestedSolutionIds') { throw }
+        $refused = $true
+    }
+    if (-not $refused) { throw 'A plan may request only configured solutions.' }
+}
+$checks += 3
+Remove-Module $module
+
 # Exercise the real reconciliation coordinator and group driver. Only external
 # discovery, persistence and lease boundaries are replaced. Any catalog access
 # in a group-only run fails before it can be mistaken for successful behavior.

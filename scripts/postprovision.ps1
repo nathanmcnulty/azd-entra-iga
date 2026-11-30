@@ -48,5 +48,9 @@ if ($env:IGA_AUTO_GRANT_GRAPH_PERMISSIONS -eq 'true') {
         -ExpectedSubscriptionId $env:AZURE_SUBSCRIPTION_ID `
         -ExpectedTenantId $env:AZURE_TENANT_ID `
         -ResourceGroupName $env:AZURE_RESOURCE_GROUP_NAME `
-        -FunctionName $env:AZURE_FUNCTION_NAME
+        -FunctionName $env:AZURE_FUNCTION_NAME `
+        -ProfileIds ([string]$env:IGA_PROFILE_IDS) `
+        -SolutionIds ([string]$env:IGA_SOLUTION_IDS) `
+        -PimGroupConfigJson ([string]$env:IGA_PIM_GROUP_CONFIG_JSON) `
+        -ProfileSelectionWasProvided (Test-Path Env:IGA_PROFILE_IDS)
 }

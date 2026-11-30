@@ -97,7 +97,8 @@ function az {
     }
     if ($url -like '*Microsoft.Web/sites/*') {
         $boundIdentity = if ($global:testMode -eq 'wrong-binding') { $global:fixtureIdentityId + '-other' } else { $global:fixtureIdentityId }
-        return @{ id = "/subscriptions/$global:fixtureSubscriptionId/resourceGroups/$global:fixtureResourceGroup/providers/Microsoft.Web/sites/$global:fixtureFunctionName"; name = $global:fixtureFunctionName; type = 'Microsoft.Web/sites'; identity = @{ userAssignedIdentities = @{ $boundIdentity = @{} } } } | ConvertTo-Json -Depth 8 -Compress
+        $kind = if ($global:testMode -eq 'wrong-site-kind') { 'app,linux' } else { 'functionapp,linux' }
+        return @{ id = "/subscriptions/$global:fixtureSubscriptionId/resourceGroups/$global:fixtureResourceGroup/providers/Microsoft.Web/sites/$global:fixtureFunctionName"; name = $global:fixtureFunctionName; type = 'Microsoft.Web/sites'; kind = $kind; identity = @{ userAssignedIdentities = @{ $boundIdentity = @{} } } } | ConvertTo-Json -Depth 8 -Compress
     }
     if ($url -like '*Microsoft.ManagedIdentity/userAssignedIdentities/*') {
         $actualPrincipal = if ($global:testMode -eq 'wrong-principal') { '55555555-5555-4555-8555-555555555555' } else { $global:fixturePrincipalId }
@@ -150,7 +151,7 @@ try {
     & (Join-Path $root 'scripts/preprovision.ps1') | Out-Null
     if ($global:subscriptionReads -ne 1 -or $global:accountSetCalls -ne 0) { throw 'Valid preprovision did not use one fresh scoped subscription read.' }
 
-    foreach ($mode in @('wrong-binding','wrong-principal')) {
+    foreach ($mode in @('wrong-binding','wrong-principal','wrong-site-kind')) {
         Reset-Tripwires
         $global:testMode = $mode
         $rejected = $false
@@ -185,7 +186,13 @@ try {
     $global:testMode = 'disable-after-write'
     $global:expectedTokenResource = 'https://graph.microsoft.com'
     . (Join-Path $root 'scripts/Get-IgaRequiredGraphPermissions.ps1')
-    $grantPermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot (Join-Path $root 'src/config'))
+    $selection = @{
+        ProfileIds = ''
+        SolutionIds = 'secure-app-azure-cli'
+        PimGroupConfigJson = '[{"solutionId":"secure-app-azure-cli"}]'
+        ProfileSelectionWasProvided = $true
+    }
+    $grantPermissions = @(Get-IgaRequiredGraphPermissions -ConfigRoot (Join-Path $root 'src/config') @selection)
     function Import-Module { param($Name, $RequiredVersion, [switch]$Force) }
     function Connect-MgGraph { param($AccessToken, [switch]$NoWelcome, $ClientTimeout, $ErrorAction) $global:operatorSessionConnected = $true }
     function Get-MgContext { if ($global:operatorSessionConnected) { [pscustomobject]@{ContextScope='Process';AuthType='UserProvidedAccessToken';Environment='Global'} } }
@@ -209,7 +216,7 @@ try {
     }
     $rejected = $false
     try {
-        & (Join-Path $root 'scripts/grant-graph-permissions.ps1') `
+        & (Join-Path $root 'scripts/grant-graph-permissions.ps1') @selection `
             -ManagedIdentityPrincipalId $principalId -ManagedIdentityResourceId $identityId `
             -ExpectedSubscriptionId $subscriptionId -ExpectedTenantId $tenantId `
             -ResourceGroupName $resourceGroup -FunctionName $functionName `
@@ -225,7 +232,7 @@ try {
     $global:expectedTokenResource = 'https://graph.microsoft.com'
     $rejected = $false
     try {
-        & (Join-Path $root 'scripts/grant-graph-permissions.ps1') `
+        & (Join-Path $root 'scripts/grant-graph-permissions.ps1') @selection `
             -ManagedIdentityPrincipalId $principalId -ManagedIdentityResourceId $identityId `
             -ExpectedSubscriptionId $subscriptionId -ExpectedTenantId $tenantId `
             -ResourceGroupName $resourceGroup -FunctionName $functionName `
@@ -234,6 +241,17 @@ try {
     catch { $rejected = $true }
     if (-not $rejected -or $global:graphPosts -ne 1 -or $global:accountSetCalls -ne 0) {
         throw 'Graph grant did not stop later writes when the administrator probe changed after the first POST.'
+    }
+
+    Reset-Tripwires
+    $global:expectedTokenResource = 'https://graph.microsoft.com'
+    & (Join-Path $root 'scripts/grant-graph-permissions.ps1') @selection `
+        -ManagedIdentityPrincipalId $principalId -ManagedIdentityResourceId $identityId `
+        -ExpectedSubscriptionId $subscriptionId -ExpectedTenantId $tenantId `
+        -ResourceGroupName $resourceGroup -FunctionName $functionName `
+        -ExpectedOperatorObjectId '77777777-7777-4777-8777-777777777777' -ExpectedOperatorAccount 'admin@example.test' | Out-Null
+    if ($global:graphPosts -ne $grantPermissions.Count) {
+        throw 'The reviewed secure-app selection did not grant every resolved role, including its PIM role.'
     }
 
     Write-Output 'IGA operator target guards passed (fresh ARM, exact Function/UAMI, scoped token, and write tripwires).'

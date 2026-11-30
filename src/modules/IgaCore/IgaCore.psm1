@@ -1281,27 +1281,30 @@ function Get-IgaSelectedSolutions {
     }
 
     $enabledIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($id in $Foundation.directSolutions) {
+        [void]$enabledIds.Add($id)
+    }
+
+    foreach ($profileId in $Foundation.profileIds) {
+        $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
+        if ($null -eq $profile) {
+            throw "Unknown profileId '$profileId'."
+        }
+
+        foreach ($solutionId in @($profile.solutions)) {
+            [void]$enabledIds.Add($solutionId)
+        }
+    }
+
     $requestedIds = @($RequestedSolutionIds)
     if ($requestedIds.Count -gt 0) {
         foreach ($id in $requestedIds) {
-            [void]$enabledIds.Add($id)
-        }
-    }
-    else {
-        foreach ($id in $Foundation.directSolutions) {
-            [void]$enabledIds.Add($id)
-        }
-
-        foreach ($profileId in $Foundation.profileIds) {
-            $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
-            if ($null -eq $profile) {
-                throw "Unknown profileId '$profileId'."
-            }
-
-            foreach ($solutionId in @($profile.solutions)) {
-                [void]$enabledIds.Add($solutionId)
+            if (-not $enabledIds.Contains($id)) {
+                throw [System.ArgumentException]::new('Requested solution IDs must be enabled in the deployment.', 'RequestedSolutionIds')
             }
         }
+        $enabledIds.Clear()
+        $enabledIds.UnionWith($RequestedSolutionIds)
     }
 
     if ($enabledIds.Count -eq 0) {

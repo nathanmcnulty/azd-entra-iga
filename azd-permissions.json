@@ -27,7 +27,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -61,7 +61,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -95,7 +95,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -129,7 +129,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -163,7 +163,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -197,7 +197,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -231,7 +231,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -265,7 +265,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -299,7 +299,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -333,7 +333,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -367,7 +367,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -401,7 +401,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -435,7 +435,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",
@@ -465,7 +465,7 @@
         },
         {
           "path": "scripts/grant-graph-permissions.ps1",
-          "sha256": "21971210776c810dfd9ba2c480da2e7352b3c5e5b6d4f72bd647d8fda7effc24"
+          "sha256": "e494e65ccdbcd1e75b85a3eb364a6959a94586153f61592b738a773422e1fd3b"
         },
         {
           "path": "src/config/profiles.json",

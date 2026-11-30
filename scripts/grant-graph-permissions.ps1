@@ -8,6 +8,10 @@ param(
     [Parameter(Mandatory)][string]$ResourceGroupName,
     [Parameter(Mandatory)][string]$FunctionName,
     [Parameter(Mandatory)][string]$ManagedIdentityResourceId,
+    [Parameter(Mandatory)][AllowEmptyString()][string]$ProfileIds,
+    [Parameter(Mandatory)][AllowEmptyString()][string]$SolutionIds,
+    [Parameter(Mandatory)][AllowEmptyString()][string]$PimGroupConfigJson,
+    [Parameter(Mandatory)][bool]$ProfileSelectionWasProvided,
     [string]$ExpectedOperatorObjectId = $env:IGA_EXPECTED_OPERATOR_OBJECT_ID,
     [string]$ExpectedOperatorAccount = $env:IGA_EXPECTED_OPERATOR_ACCOUNT
 )
@@ -28,7 +32,9 @@ $guardParameters = @{
 Assert-IgaFunctionTarget @guardParameters | Out-Null
 $configRoot = Join-Path (Join-Path $repoRoot 'src') 'config'
 . (Join-Path $PSScriptRoot 'Get-IgaRequiredGraphPermissions.ps1')
-$requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot
+$requiredPermissions = Get-IgaRequiredGraphPermissions -ConfigRoot $configRoot `
+    -ProfileIds $ProfileIds -SolutionIds $SolutionIds -PimGroupConfigJson $PimGroupConfigJson `
+    -ProfileSelectionWasProvided $ProfileSelectionWasProvided
 if (@($requiredPermissions).Count -eq 0) {
     Write-Host 'No enabled solutions; no Graph permissions to grant.'
     return

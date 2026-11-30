@@ -82,7 +82,9 @@ function Assert-IgaFunctionTarget {
 
     $functionId = "/subscriptions/$($target.SubscriptionId)/resourceGroups/$ResourceGroupName/providers/Microsoft.Web/sites/$FunctionName"
     $function = Invoke-IgaAzJson -Arguments @('rest', '--method', 'get', '--url', "https://management.azure.com${functionId}?api-version=2024-04-01", '--subscription', $target.SubscriptionId, '--output', 'json') -FailureMessage "Unable to read the intended Function resource '$functionId'."
-    if ([string]$function.id -ine $functionId -or [string]$function.type -ine 'Microsoft.Web/sites' -or [string]$function.name -ine $FunctionName) {
+    if ([string]$function.id -ine $functionId -or [string]$function.type -ine 'Microsoft.Web/sites' -or
+        [string]$function.name -ine $FunctionName -or $function['kind'] -isnot [string] -or
+        'functionapp' -notin @($function.kind.Split(',').Trim())) {
         throw 'ARM returned a different or malformed Function resource.'
     }
     $bindings = $function.identity.userAssignedIdentities

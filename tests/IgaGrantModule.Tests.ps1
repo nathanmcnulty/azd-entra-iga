@@ -9,7 +9,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $expectedVersion = [version](Get-Content -LiteralPath (Join-Path $root 'src/modules/Microsoft.Graph.Authentication.integrity.json') -Raw | ConvertFrom-Json).version
 if ($ChildCase) {
-    if ($ChildCase -eq 'Empty') { $env:IGA_PROFILE_IDS = ''; $env:IGA_SOLUTION_IDS = '' }
+    $env:IGA_PROFILE_IDS = 'device-attribute-core'
+    $selection = @{
+        ProfileIds = ''
+        SolutionIds = ''
+        PimGroupConfigJson = '[]'
+        ProfileSelectionWasProvided = ($ChildCase -eq 'Empty')
+    }
     $global:tokenBoundaryReached = $false
     function az {
         if ($args[0] -eq 'rest') {
@@ -19,7 +25,7 @@ if ($ChildCase) {
                 return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111'; subscriptionId = '11111111-1111-4111-8111-111111111111'; tenantId = '22222222-2222-4222-8222-222222222222'; state = 'Enabled'; displayName = 'fixture' } | ConvertTo-Json -Compress
             }
             if ($url -like '*Microsoft.Web/sites/*') {
-                return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Web/sites/test-function'; name = 'test-function'; type = 'Microsoft.Web/sites'; identity = @{ userAssignedIdentities = @{ '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' = @{} } } } | ConvertTo-Json -Depth 8 -Compress
+                return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Web/sites/test-function'; name = 'test-function'; type = 'Microsoft.Web/sites'; kind = 'functionapp,linux'; identity = @{ userAssignedIdentities = @{ '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' = @{} } } } | ConvertTo-Json -Depth 8 -Compress
             }
             return @{ id = '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity'; type = 'Microsoft.ManagedIdentity/userAssignedIdentities'; properties = @{ principalId = '33333333-3333-4333-8333-333333333333'; tenantId = '22222222-2222-4222-8222-222222222222' } } | ConvertTo-Json -Depth 5 -Compress
         }
@@ -35,7 +41,7 @@ if ($ChildCase) {
     $env:PSModulePath = (Join-Path $FixtureRoot 'ambient') + [IO.Path]::PathSeparator + (Join-Path $PSHOME 'Modules')
     $scriptRoot = if ($ChildCase -eq 'Pinned') { $root } else { $FixtureRoot }
     try {
-        & (Join-Path $scriptRoot 'scripts/grant-graph-permissions.ps1') `
+        & (Join-Path $scriptRoot 'scripts/grant-graph-permissions.ps1') @selection `
             -ManagedIdentityPrincipalId '33333333-3333-4333-8333-333333333333' `
             -ManagedIdentityResourceId '/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-identity' `
             -ExpectedSubscriptionId '11111111-1111-4111-8111-111111111111' `

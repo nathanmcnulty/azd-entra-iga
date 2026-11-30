@@ -66,14 +66,12 @@ The diagnostic adds no grant. The partial `azd-permissions.json` separately
 inventories current Graph role declarations and resource-scoped Azure role
 assignments. It is review metadata; no grant or runtime path consumes it.
 
-The six `foundation` Graph roles are always included by the current permission
-resolver, even with an explicitly empty solution selection. Selected device
-solutions and a nonempty PIM configuration add optional roles. This records
-current behavior, not a least-privilege recommendation. `defaultEnabled` describes
-normal default feature selection, not permission approval or automatic consent;
-staged mode still suppresses automatic Graph grants. Operator/consent authority,
-API caller access and tenant cleanup remain inventory gaps, and effective
-permissions still need live qualification.
+The resolver returns zero roles for an explicitly empty selection. Selected
+solutions determine the base roles and optional device and catalog roles. PIM
+adds a role only when its configuration targets a selected secure-app solution.
+`defaultEnabled` describes default feature selection. Staged mode suppresses
+automatic grants. Operator authority, API caller access and tenant cleanup
+remain inventory gaps. Effective permissions still need live qualification.
 
 Registered offline validation checks the inventory against the actual permission
 resolver for the default selection, every profile and solution, an explicitly
@@ -84,7 +82,33 @@ uses LF bytes on all platforms. After a permission-related source change, review
 the role and feature conditions before refreshing its hash; a hash refresh is
 not authorization to grant it.
 
-After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
+### Review and grant Graph roles
+
+Use the values reviewed for the deployed azd environment. Check them privately
+in that environment and confirm they match what was provisioned. Stop if the
+selection is uncertain. The example below uses the deployment's default
+`starter-core` profile and no direct solutions or PIM configuration. Replace the
+values with your reviewed selection. For explicitly empty profiles, use
+`ProfileIds = ''` and keep `ProfileSelectionWasProvided = $true`. If the
+deployment left profiles unset and used the template default, pass the effective
+`starter-core` value shown here. The resolver also supports an absent profile
+selection via an empty profile string and `$false`; in that case it uses the
+foundation default only when no direct solutions are selected.
+
+```powershell
+$reviewedSelection = @{
+  ProfileIds = 'starter-core'
+  ProfileSelectionWasProvided = $true
+  SolutionIds = ''
+  PimGroupConfigJson = '[]'
+}
+. .\scripts\Get-IgaRequiredGraphPermissions.ps1
+Get-IgaRequiredGraphPermissions -ConfigRoot ./src/config @reviewedSelection
+```
+
+After approving the displayed roles and reviewing the Azure outputs, have a
+**Global Administrator or Privileged Role Administrator** run the grant command
+in the same PowerShell session with the same selection.
 
 ```powershell
 $principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
@@ -93,7 +117,7 @@ $subscriptionId = azd env get-value AZURE_SUBSCRIPTION_ID
 $tenantId = azd env get-value AZURE_TENANT_ID
 $resourceGroup = azd env get-value AZURE_RESOURCE_GROUP_NAME
 $functionName = azd env get-value AZURE_FUNCTION_NAME
-pwsh .\scripts\grant-graph-permissions.ps1 `
+& .\scripts\grant-graph-permissions.ps1 @reviewedSelection `
   -ManagedIdentityPrincipalId $principalId `
   -ManagedIdentityResourceId $identityId `
   -ExpectedSubscriptionId $subscriptionId `
@@ -104,7 +128,9 @@ pwsh .\scripts\grant-graph-permissions.ps1 `
   -ExpectedOperatorAccount $env:IGA_EXPECTED_OPERATOR_ACCOUNT
 ```
 
-Invoke the authenticated endpoint with `planOnly=true`:
+Invoke the authenticated endpoint with `planOnly=true`. A nonempty
+`solutionIds` selector can narrow the run to enabled solutions. An omitted or
+empty selector runs the configured selection.
 
 ```powershell
 $body = @{ planOnly = $true } | ConvertTo-Json

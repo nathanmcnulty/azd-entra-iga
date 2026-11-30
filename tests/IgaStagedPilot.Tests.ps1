@@ -49,7 +49,8 @@ try {
         @{ staged = 'true'; body = [pscustomobject]@{ planOnly = $false }; status = [System.Net.HttpStatusCode]::Conflict; calls = 0 },
         @{ staged = 'true'; body = $null; status = [System.Net.HttpStatusCode]::Conflict; calls = 0 },
         @{ staged = 'true'; body = [pscustomobject]@{ planOnly = $true }; status = [System.Net.HttpStatusCode]::OK; calls = 1 },
-        @{ staged = 'false'; body = [pscustomobject]@{ planOnly = $false }; status = [System.Net.HttpStatusCode]::OK; calls = 1 }
+        @{ staged = 'false'; body = [pscustomobject]@{ planOnly = $false }; status = [System.Net.HttpStatusCode]::OK; calls = 1 },
+        @{ staged = 'true'; body = [pscustomobject]@{ planOnly = $true; solutionIds = @('unavailable') }; status = [System.Net.HttpStatusCode]::BadRequest; calls = 1 }
     )) {
         $env:IGA_STAGED_PILOT_MODE = $case.staged
         $global:response = $null
@@ -63,6 +64,9 @@ try {
                 param([bool]$PlanOnly, [string[]]$RequestedSolutionIds, [string]$ExecutionMode)
                 $global:httpCalls++
                 $global:httpPlanOnly = $PlanOnly
+                if ($RequestedSolutionIds -contains 'unavailable') {
+                    throw [System.ArgumentException]::new('Synthetic selection error.', 'RequestedSolutionIds')
+                }
                 [pscustomobject]@{ status = 'succeeded'; planOnly = $PlanOnly }
             }
             function Push-OutputBinding { param($Name, $Value) $global:response = $Value }
@@ -71,6 +75,10 @@ try {
         }
         if ($null -eq $global:response -or $global:response.StatusCode -ne $case.status -or $global:httpCalls -ne $case.calls) {
             throw "HTTP staged=$($case.staged), planOnly=$($case.body.planOnly) returned unexpected status or called reconciliation."
+        }
+        if ($case.status -eq [System.Net.HttpStatusCode]::BadRequest -and
+            ($global:response.Body | ConvertFrom-Json).error -cne 'solution_ids_not_enabled') {
+            throw 'HTTP did not return the bounded solution selection error.'
         }
         if ($global:httpCalls -eq 1 -and $global:httpPlanOnly -ne [bool]$case.body.planOnly) {
             throw 'HTTP planOnly value was not forwarded to reconciliation.'

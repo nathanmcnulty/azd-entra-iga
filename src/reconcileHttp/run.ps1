@@ -177,7 +177,18 @@ try {
         return
     }
 
-    $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
+    try {
+        $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
+    }
+    catch [System.ArgumentException] {
+        if ($_.Exception.ParamName -cne 'RequestedSolutionIds') { throw }
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::BadRequest
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = '{"error":"solution_ids_not_enabled"}'
+        })
+        return
+    }
     if ($operatorSummary) {
         $operatorModulePath = Join-Path (Join-Path $moduleRoot 'IgaOperatorSummary') 'IgaOperatorSummary.psm1'
         Import-Module $operatorModulePath -Force
