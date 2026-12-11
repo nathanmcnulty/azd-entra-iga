@@ -959,11 +959,9 @@ function Get-IgaRetryAfterSeconds {
         $null
 }
 
-function Connect-IgaGraph {
-    if ($script:GraphConnected) {
-        return
-    }
-
+function Import-IgaGraphModule {
+    # A reload must not leave a prior workload connection marked as current.
+    $script:GraphConnected = $false
     $modulesRoot = Split-Path $PSScriptRoot -Parent
     $graphModuleRoot = Join-Path $modulesRoot 'Microsoft.Graph.Authentication'
     $graphModuleManifest = Get-ChildItem -Path $graphModuleRoot -Filter 'Microsoft.Graph.Authentication.psd1' -Recurse |
@@ -974,7 +972,41 @@ function Connect-IgaGraph {
         throw 'Unable to locate the vendored Microsoft.Graph.Authentication module.'
     }
 
-    Import-Module $graphModuleManifest.FullName -Force
+    Import-Module $graphModuleManifest.FullName -Force -PassThru
+}
+
+function Get-IgaRuntimeStatus {
+    if ($PSVersionTable.PSVersion -lt [version]'7.6' -or [Environment]::Version.Major -lt 10) {
+        throw 'Runtime validation requires PowerShell 7.6 or newer on .NET 10 or newer.'
+    }
+    $modules = @(Import-IgaGraphModule)
+    if ($modules.Count -ne 1 -or $modules[0].Name -ne 'Microsoft.Graph.Authentication') {
+        throw 'Runtime validation could not establish the vendored Graph module.'
+    }
+    $module = $modules[0]
+    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext') {
+        $command = Get-Command -Name $name -ErrorAction Stop
+        if ($command.Version -ne $module.Version -or $command.Module.ModuleBase -cne $module.ModuleBase) {
+            throw 'Graph authentication command binding does not match the vendored module.'
+        }
+    }
+    [ordered]@{
+        schemaVersion = '1.0'
+        mode = 'runtimeValidationOnly'
+        status = 'succeeded'
+        powershell = $PSVersionTable.PSVersion.ToString()
+        dotnet = [Environment]::Version.ToString()
+        graphAuthenticationVersion = $module.Version.ToString()
+        commandBindingsVerified = $true
+    }
+}
+
+function Connect-IgaGraph {
+    if ($script:GraphConnected) {
+        return
+    }
+
+    Import-IgaGraphModule | Out-Null
     Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 | Out-Null
 
     if (-not [string]::IsNullOrWhiteSpace($env:IGA_MANAGED_IDENTITY_CLIENT_ID)) {
@@ -3393,4 +3425,4 @@ function Assert-IgaPersistedRunReport {
     }
 }
 
-Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport
+Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport, Get-IgaRuntimeStatus

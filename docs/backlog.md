@@ -7,7 +7,7 @@
 - **Repository:** nathanmcnulty/azd-entra-iga
 - **Source revision:** `71be963fba698eb4a868be2d03e1751c64925c1b`
 - **Captured:** 2026-10-04
-- **Items:** 6
+- **Items:** 7
 
 ## IGA-001: Reconcile this backlog with current source and active work
 
@@ -225,6 +225,68 @@ The repository integrity-locks the upstream Microsoft.Graph.Authentication 2.38.
 **Review and authorization note:**
 
 Review IGA-004 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
+
+## IGA-007: Add staged runtime-only validation before workload authentication
+
+- **Kind:** feature
+- **Priority:** P1
+- **Status:** done
+- **Wave:** 1
+- **Authorization:** local-only
+- **Blocker:** _none_
+- **Claim:** _none_
+
+**Problem:**
+
+The actual HTTP function can perform a staged plan but cannot separately qualify runtime startup and the vendored SDK import before Graph authentication or report storage access.
+
+**Scope:**
+
+- src/reconcileHttp/run.ps1
+- src/modules/IgaCore/IgaCore.psm1
+- tests/IgaRuntime.Tests.ps1
+- scripts/Test-Repository.ps1
+- azd-permissions.json
+- docs/operations.md
+- docs/backlog.json
+- docs/backlog.md
+
+**Acceptance:**
+
+- An explicit Boolean runtimeValidationOnly request on the actual HTTP entrypoint succeeds only in staged-pilot mode, uses the normal vendored SDK loader and returns bounded actual runtime/module metadata without workload authentication, report storage, reconciliation or persistent output.
+- Reject malformed/ambiguous options and conflicting workload selectors, fail closed on import/binding errors with existing sanitized responses, and preserve missing/false default behavior and normal identity/retry/connection caching between ordinary calls; invalidate cached connection state whenever the SDK reloads.
+- Register actual-entrypoint and real-import controls in the maintained validator, retain existing source/SDK/infrastructure gates, document permission gaps and obtain independent review before commit/push. Do not close the native selected-profile pilot or grant permissions.
+
+**Validation:**
+
+- ./tests/IgaCore.Tests.ps1; ./tests/IgaTimerOutput.Tests.ps1; ./tests/IgaStagedPilot.Tests.ps1; ./tests/IgaLease.Tests.ps1; ./scripts/Test-Repository.ps1
+- Compile infra/main.bicep to a private output and run tests/IgaRuntimeTemplate.Tests.ps1 -CompiledTemplatePath against it.
+- Validate the canonical backlog and permission schemas and generated Markdown, then review the exact final diff.
+
+**Dependencies:**
+
+- _none_
+
+**Components:**
+
+- _none_
+
+**Sources:**
+
+- AGENTS.md
+- src/reconcileHttp/run.ps1
+- docs/operations.md
+
+**Evidence:**
+
+- 2026-10-18 source preparation from current main 83ba3922448d43b4e73f5a47456cbb2045c21da6&colon; runtimeValidationOnly is default-off, exclusive of other recognized request selectors and requires staged-pilot mode. The shared vendored loader is reused by ordinary Graph connection and the diagnostic; only the latter returns metadata before authentication. Existing EasyAuth policy, SDK bytes, profiles, infrastructure and ordinary workload behavior are unchanged.
+- Actual HTTP-script/real SDK controls passed 118 assertions on PowerShell 7.6.6/.NET 10.0.12&colon; staged-pilot absence/off, strict Boolean and ambiguous fields, conflicting selectors, actual SDK import and command bindings, wrong bindings, sanitized failures, missing/corrupt local SDK despite an already loaded SDK, no Graph-connected flag, ordinary default/false request paths and ordinary selected-identity/retry caching and connect-to-real-diagnostic-to-reconnect sequencing after cache invalidation. Workload/report/Graph/storage/HTTP tripwires protect the diagnostic path.
+- All existing CI offline scripts passed, including 110 core assertions, timer output, staged entrypoints and finite leases. Final maintained repository validation passed with 32 JSON files/18 solutions/4 profiles, all 58 SDK 2.38.0 file hashes, positive/negative SDK bootstrap, 41 privacy assertions, 118 runtime assertions and 222 operator-summary assertions. Real Bicep 0.42.1 compilation and the compiled FC1/Flex PowerShell 7.6 contract passed; canonical permission/backlog schemas and generated view were checked.
+- This completes source preparation only. IGA-002 retains native startup, managed-identity/Graph permissions, plan/apply/retirement, durable reports, recovery and cleanup qualification. The new permission inventory is partial with explicit baseline/operator/storage/consent gaps and authorizes no grant. No Azure operation, authentication, tenant mutation, profile change, timer enablement, deployment, merge or release occurred.
+
+**Review and authorization note:**
+
+Review IGA-007 against the current repository state. Its status or authorization class is not eligible for an actionable generated handoff. Do not claim or execute it without explicit selection, satisfied dependencies, and every required authorization. Never interpret this generated view as approval.
 
 ## IGA-002: Qualify selected-profile plan/apply/retirement behavior
 
