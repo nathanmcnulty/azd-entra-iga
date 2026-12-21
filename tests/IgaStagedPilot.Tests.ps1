@@ -8,6 +8,27 @@ class HttpResponseContext {
 }
 
 $root = Split-Path $PSScriptRoot -Parent
+$localSettings = (Get-Content (Join-Path $root 'src/local.settings.example.json') -Raw |
+    ConvertFrom-Json -AsHashtable).Values
+$expectedLocalSettings = @{
+    FUNCTIONS_WORKER_RUNTIME = 'powershell'
+    FUNCTIONS_WORKER_RUNTIME_VERSION = '7.6'
+    AzureWebJobsStorage = 'UseDevelopmentStorage=true'
+    'AzureWebJobs.reconcileTimer.Disabled' = 'true'
+    'AzureWebJobs.discoveryTimer.Disabled' = 'true'
+    IGA_AUTO_GRANT_GRAPH_PERMISSIONS = 'false'
+    IGA_RUN_POSTDEPLOY_RECONCILE = 'false'
+    IGA_STAGED_PILOT_MODE = 'true'
+    IGA_PROFILE_IDS = ''
+    IGA_SOLUTION_IDS = 'dynamic-department'
+}
+foreach ($setting in $expectedLocalSettings.GetEnumerator()) {
+    if (-not $localSettings.Contains($setting.Key) -or
+        $localSettings[$setting.Key] -cne $setting.Value) {
+        throw "The local settings example must set '$($setting.Key)' to '$($setting.Value)'."
+    }
+}
+
 $originalMode = $env:IGA_STAGED_PILOT_MODE
 $originalAutoGrant = $env:IGA_AUTO_GRANT_GRAPH_PERMISSIONS
 $originalPostdeploy = $env:IGA_RUN_POSTDEPLOY_RECONCILE
