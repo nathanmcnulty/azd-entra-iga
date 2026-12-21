@@ -22,6 +22,7 @@ local.settings.json
 
 # Packaging artifacts
 package-lock.json
+!/src/package-lock.json
 node_modules/
 infra/main.json
 

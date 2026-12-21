@@ -83,4 +83,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Permission bootstrap SDK validation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorSummary.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Operator summary validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFlexPackageModes.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Flex package mode validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
