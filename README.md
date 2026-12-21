@@ -20,7 +20,7 @@ Install:
 
 - [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd)
 - [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
-- PowerShell 7
+- PowerShell 7.6+
 
 Use an Azure deployment operator who can deploy resources and role assignments, plus a feature operator who can administer the affected Entra groups, enterprise applications, entitlement-management objects, and optional PIM for Groups configuration. Some environments already have the required Microsoft Graph permissions consented and assigned. If Graph consent has not been completed previously, the deployment may require a **Global Administrator or Privileged Role Administrator**. Review [identity and authentication](docs/identity-and-authentication.md) for the exact permissions and role boundaries.
 
