@@ -28,15 +28,17 @@ function Get-IgaLatestRunReport { $global:igaRuntimeCalls.Add('report'); throw '
     function script:Invoke-WebRequest { throw 'FORBIDDEN_HTTP' }
 }
 function Invoke-RuntimeRequest {
-    param([object]$Body, [int]$ExpectedStatus)
+    param([object]$Body, [int]$ExpectedStatus, [string]$RawBody)
     $global:igaRuntimeResponse = $null
+    $request = [pscustomobject]@{ Body = $Body }
+    if ($PSBoundParameters.ContainsKey('RawBody')) { $request | Add-Member -NotePropertyName RawBody -NotePropertyValue $RawBody }
     $captured = & {
         # Keep the imported real modules/transport tripwires; execute the actual HTTP script.
         function Import-Module {
             param($Name, [switch]$Force)
             if ($Name -notin @($corePath, (Join-Path $root 'src/modules/IgaHttp/IgaHttp.psm1'))) { throw 'UNEXPECTED_MODULE_IMPORT' }
         }
-        & (Join-Path $root 'src/reconcileHttp/run.ps1') -Request ([pscustomobject]@{ Body = $Body }) -TriggerMetadata @{}
+        & (Join-Path $root 'src/reconcileHttp/run.ps1') -Request $request -TriggerMetadata @{}
     } *>&1 | Out-String
     Assert-Runtime ($null -ne $global:igaRuntimeResponse) 'HTTP response produced'
     Assert-Runtime ([int]$global:igaRuntimeResponse.StatusCode -eq $ExpectedStatus) "HTTP $ExpectedStatus"
@@ -67,6 +69,25 @@ try {
         Assert-Runtime ($response.error -eq 'runtime_validation_requires_exclusive_request') 'workload options cannot be combined'
     }
     $null = Invoke-RuntimeRequest '{"runtimeValidationOnly":true,"RUNTIMEVALIDATIONONLY":false}' 400
+    foreach ($raw in @(
+        '{"planOnly":true,"solutionIds":["one"],"solutionIds":[]}',
+        '{"planOnly":true,"executionMode":"discovery","executionMode":"reconcile"}',
+        '{"planOnly":true,"runtimeValidationOnly":true,"runtimeValidationOnly":false}'
+    )) {
+        $response = Invoke-RuntimeRequest -Body @{planOnly=$true} -ExpectedStatus 400 -RawBody $raw
+        Assert-Runtime ($response.error -ceq 'invalid_request_body') 'duplicate raw fields cannot be hidden by a parsed request object'
+    }
+    foreach ($body in @(
+        '{"planOnly":true,"solutionIds":null}',
+        '{"planOnly":true,"solutionIds":{}}',
+        '{"planOnly":true,"solutionIds":[[]]}',
+        '{"planOnly":true,"solutionIds":[["one"]]}',
+        '{"planOnly":true,"solutionIds":[true]}',
+        '{"planOnly":true,"solutionIds":[""]}'
+    )) {
+        $response = Invoke-RuntimeRequest $body 400
+        Assert-Runtime ($response.error -ceq 'invalid_solution_ids') 'malformed selector rejected before workload execution'
+    }
     Assert-Runtime ($global:igaRuntimeCalls.Count -eq 0) 'invalid requests have no workload calls'
     Assert-Runtime ($null -eq (& $core { Get-Module Microsoft.Graph.Authentication })) 'invalid requests do not import the SDK'
 
@@ -103,10 +124,10 @@ try {
         finally { & $core { Remove-Item Function:Get-Command } }
     }
 
-    foreach ($body in @(@{ planOnly = $true }, @{ planOnly = $true; runtimeValidationOnly = $false })) {
+    foreach ($body in @(@{ planOnly = $true }, @{ planOnly = $true; runtimeValidationOnly = $false }, @{ planOnly = $true; solutionIds = @() })) {
         $null = Invoke-RuntimeRequest $body 200
     }
-    Assert-Runtime (($global:igaRuntimeCalls -join ',') -eq 'reconcile:True,reconcile:True') 'missing and false options retain ordinary path'
+    Assert-Runtime (($global:igaRuntimeCalls -join ',') -eq 'reconcile:True,reconcile:True,reconcile:True') 'missing and false options and empty selector retain ordinary path'
     $env:IGA_STAGED_PILOT_MODE = 'false'
     $null = Invoke-RuntimeRequest @{} 200
     Assert-Runtime ($global:igaRuntimeCalls[-1] -eq 'reconcile:False') 'ordinary default apply selection is unchanged outside staged pilot'

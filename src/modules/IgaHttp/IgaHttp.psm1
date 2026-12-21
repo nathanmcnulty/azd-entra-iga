@@ -57,7 +57,9 @@ function ConvertFrom-IgaRequestBody {
                 }
 
                 $criticalNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                foreach ($name in @('planOnly', 'operatorSummary', 'notificationContract')) { [void]$criticalNames.Add($name) }
+                foreach ($name in @('planOnly', 'operatorSummary', 'notificationContract', 'runtimeValidationOnly', 'solutionIds', 'executionMode')) {
+                    [void]$criticalNames.Add($name)
+                }
                 $seenCriticalNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                 foreach ($property in $document.RootElement.EnumerateObject()) {
                     if ($criticalNames.Contains($property.Name) -and -not $seenCriticalNames.Add($property.Name)) {

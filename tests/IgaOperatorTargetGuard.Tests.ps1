@@ -77,7 +77,9 @@ function az {
             $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($claims)).TrimEnd('=').Replace('+','-').Replace('/','_')
             $token = 'fixture.' + $payload + '.fixture'
         }
-        return @{ accessToken = $token; subscription = $global:fixtureSubscriptionId; tenant = $tokenTenant } | ConvertTo-Json -Compress
+        $metadata = @{ accessToken = $token; subscription = $global:fixtureSubscriptionId; tenant = $tokenTenant }
+        if ($global:testMode -match '^array-token-(accessToken|subscription|tenant)$') { $metadata[$Matches[1]] = @($metadata[$Matches[1]]) }
+        return $metadata | ConvertTo-Json -Compress
     }
     if ($arguments[0] -ne 'rest') { throw "Unexpected Azure CLI call: $($arguments -join ' ')" }
     $global:armCalls++
@@ -91,6 +93,8 @@ function az {
         if ($global:testMode -eq 'malformed-json') { return '{' }
         $state = if ($global:testMode -eq 'disabled' -or ($global:testMode -eq 'disable-after-write' -and $global:graphPosts -gt 0)) { 'Disabled' } else { 'Enabled' }
         $metadata = @{ id = "/subscriptions/$global:fixtureSubscriptionId"; subscriptionId = $global:fixtureSubscriptionId; tenantId = $global:fixtureTenantId; state = $state; displayName = 'fixture' }
+        if ($global:testMode -eq 'wrapped-subscription') { return ConvertTo-Json -InputObject @($metadata) -Compress }
+        if ($global:testMode -match '^array-subscription-(id|subscriptionId|tenantId|state)$') { $metadata[$Matches[1]] = @($metadata[$Matches[1]]) }
         if ($global:testMode -eq 'missing-state') { $metadata.Remove('state') }
         if ($global:testMode -eq 'wrong-subscription') { $metadata.subscriptionId = '44444444-4444-4444-8444-444444444444' }
         return $metadata | ConvertTo-Json -Compress
@@ -98,11 +102,16 @@ function az {
     if ($url -like '*Microsoft.Web/sites/*') {
         $boundIdentity = if ($global:testMode -eq 'wrong-binding') { $global:fixtureIdentityId + '-other' } else { $global:fixtureIdentityId }
         $kind = if ($global:testMode -eq 'wrong-site-kind') { 'app,linux' } else { 'functionapp,linux' }
-        return @{ id = "/subscriptions/$global:fixtureSubscriptionId/resourceGroups/$global:fixtureResourceGroup/providers/Microsoft.Web/sites/$global:fixtureFunctionName"; name = $global:fixtureFunctionName; type = 'Microsoft.Web/sites'; kind = $kind; identity = @{ userAssignedIdentities = @{ $boundIdentity = @{} } } } | ConvertTo-Json -Depth 8 -Compress
+        $site = @{ id = "/subscriptions/$global:fixtureSubscriptionId/resourceGroups/$global:fixtureResourceGroup/providers/Microsoft.Web/sites/$global:fixtureFunctionName"; name = $global:fixtureFunctionName; type = 'Microsoft.Web/sites'; kind = $kind; identity = @{ userAssignedIdentities = @{ $boundIdentity = @{} } } }
+        if ($global:testMode -match '^array-site-(id|type|name|identity)$') { $site[$Matches[1]] = @($site[$Matches[1]]) }
+        return $site | ConvertTo-Json -Depth 8 -Compress
     }
     if ($url -like '*Microsoft.ManagedIdentity/userAssignedIdentities/*') {
         $actualPrincipal = if ($global:testMode -eq 'wrong-principal') { '55555555-5555-4555-8555-555555555555' } else { $global:fixturePrincipalId }
-        return @{ id = $global:fixtureIdentityId; type = 'Microsoft.ManagedIdentity/userAssignedIdentities'; properties = @{ principalId = $actualPrincipal; tenantId = $global:fixtureTenantId } } | ConvertTo-Json -Depth 5 -Compress
+        $identity = @{ id = $global:fixtureIdentityId; type = 'Microsoft.ManagedIdentity/userAssignedIdentities'; properties = @{ principalId = $actualPrincipal; tenantId = $global:fixtureTenantId } }
+        if ($global:testMode -match '^array-identity-(id|type|properties)$') { $identity[$Matches[1]] = @($identity[$Matches[1]]) }
+        if ($global:testMode -match '^array-identity-(principalId|tenantId)$') { $identity.properties[$Matches[1]] = @($identity.properties[$Matches[1]]) }
+        return $identity | ConvertTo-Json -Depth 5 -Compress
     }
     throw "Unexpected ARM URL: $url"
 }
@@ -151,7 +160,12 @@ try {
     & (Join-Path $root 'scripts/preprovision.ps1') | Out-Null
     if ($global:subscriptionReads -ne 1 -or $global:accountSetCalls -ne 0) { throw 'Valid preprovision did not use one fresh scoped subscription read.' }
 
-    foreach ($mode in @('wrong-binding','wrong-principal','wrong-site-kind')) {
+    foreach ($mode in @(
+        'wrong-binding','wrong-principal','wrong-site-kind',
+        'wrapped-subscription','array-subscription-id','array-subscription-subscriptionId','array-subscription-tenantId','array-subscription-state',
+        'array-site-id','array-site-type','array-site-name','array-site-identity',
+        'array-identity-id','array-identity-type','array-identity-properties','array-identity-principalId','array-identity-tenantId'
+    )) {
         Reset-Tripwires
         $global:testMode = $mode
         $rejected = $false
@@ -170,11 +184,13 @@ try {
     & (Join-Path $root 'scripts/predeploy.ps1') | Out-Null
     if ($global:armCalls -ne 3 -or $global:accountSetCalls -ne 0) { throw 'Valid predeploy did not verify subscription, Function and identity.' }
 
-    Reset-Tripwires
-    $global:testMode = 'wrong-token'
-    $rejected = $false
-    try { & (Join-Path $root 'scripts/postdeploy.ps1') | Out-Null } catch { $rejected = $true }
-    if (-not $rejected -or $global:httpPosts -ne 0 -or $global:tokenCalls -ne 1) { throw 'Postdeploy accepted mismatched token metadata.' }
+    foreach ($mode in @('wrong-token','array-token-accessToken','array-token-subscription','array-token-tenant')) {
+        Reset-Tripwires
+        $global:testMode = $mode
+        $rejected = $false
+        try { & (Join-Path $root 'scripts/postdeploy.ps1') | Out-Null } catch { $rejected = $true }
+        if (-not $rejected -or $global:httpPosts -ne 0 -or $global:tokenCalls -ne 1) { throw "Postdeploy accepted $mode." }
+    }
 
     Reset-Tripwires
     & (Join-Path $root 'scripts/postdeploy.ps1') | Out-Null
