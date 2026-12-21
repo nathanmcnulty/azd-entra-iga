@@ -1,8 +1,10 @@
+#Requires -Version 7.6
 [CmdletBinding()]
 param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'IgaOperatorTargetGuard.ps1')
 
 if ($env:IGA_STAGED_PILOT_MODE -eq 'true') {
     Write-Host 'Post-deploy reconcile is disabled in staged-pilot mode.'
@@ -30,16 +32,18 @@ else {
     $env:IGA_FUNCTION_AUTH_AUDIENCE
 }
 
-$accessToken = az account get-access-token `
-    --resource $audience `
-    --query accessToken `
-    --output tsv
-
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($accessToken)) {
-    throw "Unable to acquire an Azure CLI bearer token for audience '$audience'. Run 'az login' with an explicitly allowed principal."
+$guardParameters = @{
+    ExpectedSubscriptionId = $env:AZURE_SUBSCRIPTION_ID
+    ExpectedTenantId = $env:AZURE_TENANT_ID
+    ResourceGroupName = $env:AZURE_RESOURCE_GROUP_NAME
+    FunctionName = $env:AZURE_FUNCTION_NAME
+    ManagedIdentityResourceId = $env:AZURE_FUNCTION_MANAGED_IDENTITY_RESOURCE_ID
+    ManagedIdentityPrincipalId = $env:AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
 }
+$accessToken = Get-IgaScopedAccessToken -Resource $audience -ExpectedSubscriptionId $env:AZURE_SUBSCRIPTION_ID -ExpectedTenantId $env:AZURE_TENANT_ID
 
 $uri = "https://$($env:AZURE_FUNCTION_NAME).azurewebsites.net/api/reconcile"
 $body = @{ planOnly = $false; reason = 'postdeploy' } | ConvertTo-Json -Depth 5
+Assert-IgaFunctionTarget @guardParameters | Out-Null
 Invoke-RestMethod -Method Post -Uri $uri -Authentication Bearer -Token (ConvertTo-SecureString $accessToken -AsPlainText -Force) -ContentType 'application/json' -Body $body | Out-Null
 Write-Host 'Triggered post-deploy reconcile.'

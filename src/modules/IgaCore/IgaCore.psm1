@@ -6,6 +6,7 @@ $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
 $script:IgaReconciliationLock = $null
 . (Join-Path $PSScriptRoot 'IgaLease.ps1')
+. (Join-Path $PSScriptRoot 'IgaPermissions.ps1')
 
 function Read-IgaJsonFile {
     param(
@@ -959,11 +960,9 @@ function Get-IgaRetryAfterSeconds {
         $null
 }
 
-function Connect-IgaGraph {
-    if ($script:GraphConnected) {
-        return
-    }
-
+function Import-IgaGraphModule {
+    # A reload must not leave a prior workload connection marked as current.
+    $script:GraphConnected = $false
     $modulesRoot = Split-Path $PSScriptRoot -Parent
     $graphModuleRoot = Join-Path $modulesRoot 'Microsoft.Graph.Authentication'
     $graphModuleManifest = Get-ChildItem -Path $graphModuleRoot -Filter 'Microsoft.Graph.Authentication.psd1' -Recurse |
@@ -974,7 +973,41 @@ function Connect-IgaGraph {
         throw 'Unable to locate the vendored Microsoft.Graph.Authentication module.'
     }
 
-    Import-Module $graphModuleManifest.FullName -Force
+    Import-Module $graphModuleManifest.FullName -Force -PassThru
+}
+
+function Get-IgaRuntimeStatus {
+    if ($PSVersionTable.PSVersion -lt [version]'7.6' -or [Environment]::Version.Major -lt 10) {
+        throw 'Runtime validation requires PowerShell 7.6 or newer on .NET 10 or newer.'
+    }
+    $modules = @(Import-IgaGraphModule)
+    if ($modules.Count -ne 1 -or $modules[0].Name -ne 'Microsoft.Graph.Authentication') {
+        throw 'Runtime validation could not establish the vendored Graph module.'
+    }
+    $module = $modules[0]
+    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext') {
+        $command = Get-Command -Name $name -ErrorAction Stop
+        if ($command.Version -ne $module.Version -or $command.Module.ModuleBase -cne $module.ModuleBase) {
+            throw 'Graph authentication command binding does not match the vendored module.'
+        }
+    }
+    [ordered]@{
+        schemaVersion = '1.0'
+        mode = 'runtimeValidationOnly'
+        status = 'succeeded'
+        powershell = $PSVersionTable.PSVersion.ToString()
+        dotnet = [Environment]::Version.ToString()
+        graphAuthenticationVersion = $module.Version.ToString()
+        commandBindingsVerified = $true
+    }
+}
+
+function Connect-IgaGraph {
+    if ($script:GraphConnected) {
+        return
+    }
+
+    Import-IgaGraphModule | Out-Null
     Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 | Out-Null
 
     if (-not [string]::IsNullOrWhiteSpace($env:IGA_MANAGED_IDENTITY_CLIENT_ID)) {
@@ -1168,6 +1201,8 @@ function Get-IgaFoundationConfig {
         directSolutions = $directSolutions
         profileIds = $profileIds
         requiredGraphApplicationPermissions = @($foundation.requiredGraphApplicationPermissions)
+        secureAppRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'secureAppRequiredGraphApplicationPermissions')
+        catalogRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'catalogRequiredGraphApplicationPermissions')
         secureAppPoliciesEnabledByDefault = [bool]$foundation.secureAppPoliciesEnabledByDefault
         stateContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_STATE_CONTAINER_NAME)) { $env:IGA_STATE_CONTAINER_NAME } else { 'iga-state' }
         reportsContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_REPORTS_CONTAINER_NAME)) { $env:IGA_REPORTS_CONTAINER_NAME } else { 'iga-reports' }
@@ -1246,27 +1281,30 @@ function Get-IgaSelectedSolutions {
     }
 
     $enabledIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($id in $Foundation.directSolutions) {
+        [void]$enabledIds.Add($id)
+    }
+
+    foreach ($profileId in $Foundation.profileIds) {
+        $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
+        if ($null -eq $profile) {
+            throw "Unknown profileId '$profileId'."
+        }
+
+        foreach ($solutionId in @($profile.solutions)) {
+            [void]$enabledIds.Add($solutionId)
+        }
+    }
+
     $requestedIds = @($RequestedSolutionIds)
     if ($requestedIds.Count -gt 0) {
         foreach ($id in $requestedIds) {
-            [void]$enabledIds.Add($id)
-        }
-    }
-    else {
-        foreach ($id in $Foundation.directSolutions) {
-            [void]$enabledIds.Add($id)
-        }
-
-        foreach ($profileId in $Foundation.profileIds) {
-            $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
-            if ($null -eq $profile) {
-                throw "Unknown profileId '$profileId'."
-            }
-
-            foreach ($solutionId in @($profile.solutions)) {
-                [void]$enabledIds.Add($solutionId)
+            if (-not $enabledIds.Contains($id)) {
+                throw [System.ArgumentException]::new('Requested solution IDs must be enabled in the deployment.', 'RequestedSolutionIds')
             }
         }
+        $enabledIds.Clear()
+        $enabledIds.UnionWith($RequestedSolutionIds)
     }
 
     if ($enabledIds.Count -eq 0) {
@@ -2735,6 +2773,7 @@ function Invoke-IgaAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -2816,6 +2855,7 @@ function Invoke-IgaBridgeAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -3233,6 +3273,7 @@ function Invoke-IgaReconciliation {
 
     $foundation = Get-IgaFoundationConfig
     $solutions = Get-IgaSelectedSolutions -Foundation $foundation -RequestedSolutionIds $RequestedSolutionIds
+    $permissionFeatures = Get-IgaSelectionPermissionFeatures -Solutions $solutions
     $script:IgaContext = @{
         planOnly = $PlanOnly
         foundation = $foundation
@@ -3264,7 +3305,7 @@ function Invoke-IgaReconciliation {
             $foundation | Add-Member -NotePropertyName emergencyGroup -NotePropertyValue $emergencyGroup -Force
         }
 
-        $catalog = Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName
+        $catalog = if ($permissionFeatures.catalog) { Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName } else { $null }
 
         foreach ($solution in $solutions) {
             Add-IgaOperation -Action 'begin-solution' -Target $solution.id -Details $solution.kind
@@ -3393,4 +3434,4 @@ function Assert-IgaPersistedRunReport {
     }
 }
 
-Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport
+Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport, Get-IgaRuntimeStatus

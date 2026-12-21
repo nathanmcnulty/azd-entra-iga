@@ -37,7 +37,7 @@ foreach ($profileId in @($foundation.defaultProfiles)) {
 }
 
 $coreModule = Import-Module (Join-Path $repoRoot 'src\modules\IgaCore\IgaCore.psm1') -Force -PassThru
-foreach ($helper in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Get-IgaManagedMetadata', 'Get-IgaRetryAfterSeconds', 'Save-IgaRunReport')) {
+foreach ($helper in @('Enter-IgaReconciliationLock', 'Exit-IgaReconciliationLock', 'Ensure-IgaGroupMembers', 'Get-IgaGraphCollection', 'Get-IgaManagedMetadata', 'Get-IgaRetryAfterSeconds', 'Save-IgaRunReport', 'Import-IgaGraphModule', 'Get-IgaSelectedGraphPermissions', 'Get-IgaSelectionPermissionFeatures')) {
     $exists = & $coreModule { param($Name) $null -ne (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue) } $helper
     if (-not $exists) { throw "Required private helper '$helper' is not defined at module scope." }
     if (Get-Command -Name $helper -ErrorAction SilentlyContinue) { throw "Private helper '$helper' leaked from module scope." }
@@ -51,12 +51,7 @@ foreach ($profile in $profiles) {
     $runtimeFoundation.profileIds = @($profile.id)
     $runtimeFoundation.directSolutions = @()
     $selected = @(& $coreModule { param($Foundation) Get-IgaSelectedSolutions -Foundation $Foundation } $runtimeFoundation)
-    $runtimePermissions = @(
-        foreach ($item in @($foundation) + $selected) {
-            $property = $item.PSObject.Properties['requiredGraphApplicationPermissions']
-            if ($null -ne $property) { @($property.Value) }
-        }
-    ) | Where-Object { $_ } | Sort-Object -Unique
+    $runtimePermissions = @(& $coreModule { param($Foundation,$Solutions) Get-IgaSelectedGraphPermissions -Foundation $Foundation -Solutions $Solutions -PimGroupConfigs $Foundation.pimGroupConfigs } $runtimeFoundation $selected)
     if (($grantPermissions -join '|') -cne ($runtimePermissions -join '|')) { throw "Graph permission selection differs from runtime solution selection for profile '$($profile.id)'." }
 }
 
@@ -79,8 +74,19 @@ if (($runtimeModuleDirectories -join '|') -cne ($expectedModuleDirectories -join
 if ($LASTEXITCODE -ne 0) { throw 'Vendored integrity validation left a failed native command status.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaGrantModule.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Permission bootstrap SDK validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorTargetGuard.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Operator target guard validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorGraphSession.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Operator Graph session validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFailurePrivacy.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Failure privacy validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaRuntime.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Runtime-only validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaOperatorSummary.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Operator summary validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaPermissionInventory.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Permission inventory validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaSelectionPermissions.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Selected permission and catalog validation failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Permission inventory validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
