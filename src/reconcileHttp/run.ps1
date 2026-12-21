@@ -39,10 +39,12 @@ try {
     Import-Module $httpModulePath -Force
 
     try {
-        $payload = ConvertFrom-IgaRequestBody -Body $Request.Body
-        if ($null -eq $payload -and $Request.PSObject.Properties.Name -contains 'RawBody') {
+        $payload = $null
+        # The worker's parsed body can lose duplicate field names.
+        if ($Request.PSObject.Properties.Name -contains 'RawBody') {
             $payload = ConvertFrom-IgaRequestBody -Body $Request.RawBody
         }
+        if ($null -eq $payload) { $payload = ConvertFrom-IgaRequestBody -Body $Request.Body }
     }
     catch {
         if ($_.Exception -isnot [System.FormatException] -or $_.Exception.Message -cne 'invalid_request_body') { throw }
@@ -94,8 +96,24 @@ try {
         if ($booleanValues.ContainsKey('notificationContract')) { $notificationContract = $booleanValues.notificationContract }
         if ($booleanValues.ContainsKey('runtimeValidationOnly')) { $runtimeValidationOnly = $booleanValues.runtimeValidationOnly }
 
-        if ($requestFields.solutionIds.present -and $null -ne $requestFields.solutionIds.value) {
-            $solutionIds = @($requestFields.solutionIds.value)
+        if ($requestFields.solutionIds.present) {
+            $selector = $requestFields.solutionIds.value
+            $invalidSelector = $selector -isnot [array] -and $selector -isnot [string]
+            foreach ($id in @($selector)) {
+                if ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id)) {
+                    $invalidSelector = $true
+                    break
+                }
+            }
+            if ($invalidSelector) {
+                Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Body = '{"error":"invalid_solution_ids"}'
+                })
+                return
+            }
+            $solutionIds = @($selector)
         }
 
         if ($requestFields.executionMode.present) {

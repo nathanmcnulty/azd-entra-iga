@@ -129,8 +129,9 @@ $functionName = azd env get-value AZURE_FUNCTION_NAME
 ```
 
 Invoke the authenticated endpoint with `planOnly=true`. A nonempty
-`solutionIds` selector can narrow the run to enabled solutions. An omitted or
-empty selector runs the configured selection.
+`solutionIds` selector can narrow the run to enabled solutions. Use a string or
+an array of nonblank strings. An omitted selector or empty array runs the
+configured selection. A malformed selector receives HTTP 400 before reconciliation.
 
 ```powershell
 $body = @{ planOnly = $true } | ConvertTo-Json
@@ -288,8 +289,9 @@ flags are rejected with `invalid_request_body` before either path is selected.
 An absent or empty body retains the existing default reconciliation request for
 compatibility. Function-provided dictionary and `PSCustomObject` bodies are also
 accepted as objects, including generic string/object dictionaries. Recognized
-request fields use ordinal case-insensitive lookup; duplicate case variants are
-ambiguous and receive the same `invalid_request_body` response.
+request fields use ordinal case-insensitive lookup. Duplicate recognized fields,
+including case variants, receive the same `invalid_request_body` response. The
+handler checks the raw request when the worker supplies it.
 
 Offline fixtures prove the controlled projection and entrypoint paths, not Azure
 Functions host redaction, alert ingestion, or recipient delivery. Full durable
