@@ -18,7 +18,7 @@ On Linux, prepare the checkout inside a private staging directory with `umask 02
 before running `azd up`. Flex packages need runtime files that the worker can read.
 Azure Developer CLI preserves the checkout's Unix file modes when it creates the
 ZIP. The POSIX packaging hook stops before ZIP creation if an input file lacks
-the other-read bit. If it stops, prepare a fresh copy with readable modes before
+group or other read permission. If it stops, prepare a fresh copy with readable modes before
 retrying. Keep the staging directory itself private.
 
 Every normal `azd provision` now starts with a fresh, explicitly subscription-scoped ARM read that verifies the selected subscription ID, tenant ID, and current `Enabled` state. Service deployment also verifies the exact existing Function resource and its binding to the emitted user-assigned managed identity resource and principal. Missing, malformed, stale, disabled, or mismatched target metadata stops the hook. The hooks never change the global Azure CLI default. The same guard is repeated immediately before every Graph app-role POST and immediately before the optional post-deploy reconciliation POST.

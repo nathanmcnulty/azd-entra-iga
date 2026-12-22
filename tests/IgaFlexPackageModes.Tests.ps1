@@ -16,14 +16,19 @@ try {
         & sh $hook
         if ($LASTEXITCODE -ne 0) { throw 'Readable payload with private local settings was rejected.' }
 
-        & chmod 640 host.json
-        if ($LASTEXITCODE -ne 0) { throw 'Could not set restrictive host.json mode.' }
-        $result = (& sh $hook 2>&1 | Out-String)
-        if ($LASTEXITCODE -ne 1 -or $result -notmatch 'not readable by the worker: ./host.json') {
-            throw 'Expected packaging to reject the unreadable host.json before creating a ZIP.'
-        }
-        if ((Get-Item -LiteralPath 'host.json').UnixMode -notmatch '^[-]rw-r-----$') {
-            throw 'Package validation changed the checkout permissions.'
+        foreach ($case in @(
+            @{ Mode = '640'; Expected = '-rw-r-----' }
+            @{ Mode = '604'; Expected = '-rw----r--' }
+        )) {
+            & chmod $case.Mode host.json
+            if ($LASTEXITCODE -ne 0) { throw "Could not set host.json mode $($case.Mode)." }
+            $result = (& sh $hook 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 1 -or $result -notmatch 'not readable by the worker: ./host.json') {
+                throw "Expected packaging to reject host.json mode $($case.Mode) before creating a ZIP."
+            }
+            if ((Get-Item -LiteralPath 'host.json').UnixMode -cne $case.Expected) {
+                throw 'Package validation changed the checkout permissions.'
+            }
         }
         Write-Host 'Flex packaging mode validation passed.'
     }
