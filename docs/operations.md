@@ -14,6 +14,13 @@ azd up
 
 Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP requests unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
 
+On Linux, prepare the checkout inside a private staging directory with `umask 022`
+before running `azd up`. Flex packages need runtime files that the worker can read.
+Azure Developer CLI preserves the checkout's Unix file modes when it creates the
+ZIP. The POSIX packaging hook stops before ZIP creation if an input file lacks
+any owner, group, or other read permission. If it stops, prepare a fresh copy with readable modes before
+retrying. Keep the staging directory itself private.
+
 After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:
 
 ```powershell
