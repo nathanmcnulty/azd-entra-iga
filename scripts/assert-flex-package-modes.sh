@@ -3,7 +3,7 @@ set -eu
 
 # AZD preserves the Unix mode of source files in the deployment ZIP.
 restricted_files=$(find . \( -type d \( -name .git -o -name .azure -o -name node_modules \) \) -prune -o \
-    \( -type f ! -name local.settings.json ! -name '.git*' ! -perm -044 -print \))
+    \( -type f ! -name local.settings.json ! -name '.git*' ! -perm -444 -print \))
 
 if [ -n "$restricted_files" ]; then
     restricted_file=$(printf '%s\n' "$restricted_files" | sed -n '1p')

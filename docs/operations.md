@@ -18,7 +18,7 @@ On Linux, prepare the checkout inside a private staging directory with `umask 02
 before running `azd up`. Flex packages need runtime files that the worker can read.
 Azure Developer CLI preserves the checkout's Unix file modes when it creates the
 ZIP. The POSIX packaging hook stops before ZIP creation if an input file lacks
-group or other read permission. If it stops, prepare a fresh copy with readable modes before
+any owner, group, or other read permission. If it stops, prepare a fresh copy with readable modes before
 retrying. Keep the staging directory itself private.
 
 After reviewing the Azure outputs, have a **Global Administrator or Privileged Role Administrator** explicitly grant/assign the selected Microsoft Graph application roles:

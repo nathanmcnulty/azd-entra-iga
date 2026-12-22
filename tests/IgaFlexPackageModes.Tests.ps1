@@ -19,6 +19,7 @@ try {
         foreach ($case in @(
             @{ Mode = '640'; Expected = '-rw-r-----' }
             @{ Mode = '604'; Expected = '-rw----r--' }
+            @{ Mode = '044'; Expected = '----r--r--' }
         )) {
             & chmod $case.Mode host.json
             if ($LASTEXITCODE -ne 0) { throw "Could not set host.json mode $($case.Mode)." }
