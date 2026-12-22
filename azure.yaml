@@ -11,6 +11,11 @@ services:
     language: js
     remoteBuild: false
     host: function
+    hooks:
+      prepackage:
+        posix:
+          shell: sh
+          run: ../scripts/assert-flex-package-modes.sh
 hooks:
   preprovision:
     windows:

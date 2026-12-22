@@ -88,5 +88,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Operator summary validation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Permission inventory validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaSelectionPermissions.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Selected permission and catalog validation failed.' }
-if ($LASTEXITCODE -ne 0) { throw 'Permission inventory validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFlexPackageModes.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Flex package mode validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."
