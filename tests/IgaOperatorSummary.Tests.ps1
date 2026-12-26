@@ -227,21 +227,19 @@ finally {
     Remove-Variable -Name operatorPersistenceRoot -Scope Global -ErrorAction SilentlyContinue
 }
 
-$originalBlobUri = $env:AzureWebJobsStorage__blobServiceUri
 try {
-    $env:AzureWebJobsStorage__blobServiceUri = 'https://storage.invalid/'
     $global:operatorBlobHeaders = $null
     $blobCore = Import-Module (Join-Path $root 'src/modules/IgaCore/IgaCore.psm1') -Force -PassThru
     & $blobCore {
+        Set-Item Function:Get-IgaStorageSettings { @{ mode='blob'; blob='https://storage.invalid/'; state='state'; reports='reports' } }
         Set-Item Function:Get-IgaStorageAccessToken { 'PRIVATE_FAKE_TOKEN' }
         Set-Item Function:Invoke-WebRequest { param($Method,$Uri,$Headers,$Body,$ContentType,$TimeoutSec) $global:operatorBlobHeaders=$Headers; [pscustomobject]@{ StatusCode=201 } }
-        $script:IgaContext = [ordered]@{ foundation=[pscustomobject]@{ stateContainerName='state' } }
+        $script:IgaContext = [ordered]@{ foundation=[pscustomobject]@{ stateContainerName='state';reportsContainerName='reports' } }
         Invoke-IgaStorageRequest -Method PUT -ContainerName reports -BlobName 'runs/test.json' -Body '{}' -CreateOnly | Out-Null
     }
     Assert-Iga ($global:operatorBlobHeaders['If-None-Match'] -ceq '*') 'blob create-only write uses If-None-Match wildcard'
 }
 finally {
-    $env:AzureWebJobsStorage__blobServiceUri = $originalBlobUri
     Remove-Variable -Name operatorBlobHeaders -Scope Global -ErrorAction SilentlyContinue
 }
 

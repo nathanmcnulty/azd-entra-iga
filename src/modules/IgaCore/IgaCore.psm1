@@ -5,6 +5,9 @@ $script:IgaContext = $null
 $script:IgaGraphGate = [string]::Intern('IgaCore.Graph.Session')
 $script:IgaGraphSession = $null
 $script:IgaGraphInvalid = $false
+$script:IgaStorageBinding = $null
+$script:IgaStorageInvalid = $false
+$script:IgaStorageHealth = $null
 $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
 $script:IgaReconciliationLock = $null
@@ -385,12 +388,88 @@ function Get-IgaOptionalObjectPropertyValue {
     $entry.value
 }
 
-function Get-IgaPersistenceMode {
-    if (-not [string]::IsNullOrWhiteSpace($env:AzureWebJobsStorage__blobServiceUri)) {
-        return 'blob'
+function Get-IgaStorageSettings {
+    # Local fixtures have no deployment settings. A partial deployment must never
+    # select a local directory, including when its Blob setting disappears.
+    if (-not $env:IGA_PERSISTENCE_MODE -and -not $env:WEBSITE_INSTANCE_ID -and
+        -not $env:WEBSITE_SITE_NAME -and -not $env:IDENTITY_ENDPOINT -and -not $env:IDENTITY_HEADER -and
+        -not $env:AzureWebJobsStorage__blobServiceUri -and -not $env:AzureWebJobsStorage__clientId -and
+        -not $env:AzureWebJobsStorage__credential -and -not $env:IGA_BLOB_SERVICE_URI -and
+        -not $env:IGA_MANAGED_IDENTITY_CLIENT_ID -and -not $env:IGA_MANAGED_IDENTITY_PRINCIPAL_ID -and
+        -not $env:IGA_MANAGED_IDENTITY_TENANT_ID) {
+        return @{ mode='filesystem'; root=[IO.Path]::GetTempPath() }
     }
 
-    'filesystem'
+    $identity = Get-IgaWorkerIdentity
+    $endpoint = $env:IDENTITY_ENDPOINT
+    $blob = $env:AzureWebJobsStorage__blobServiceUri
+    $state = $env:IGA_STATE_CONTAINER_NAME
+    $reports = $env:IGA_REPORTS_CONTAINER_NAME
+    if ($env:IGA_PERSISTENCE_MODE -cne 'blob' -or $env:AzureWebJobsStorage__credential -ine 'managedidentity' -or
+        $env:AzureWebJobsStorage__clientId -ine $identity.client -or
+        [string]::IsNullOrWhiteSpace($env:IDENTITY_HEADER) -or
+        -not [uri]::IsWellFormedUriString($endpoint, [UriKind]::Absolute) -or
+        $endpoint -notmatch '^https?://(localhost|127\.0\.0\.1|169\.254\.\d+\.\d+|\[::1\])(:\d+)?/[^?#]+\z' -or
+        $blob -cne $env:IGA_BLOB_SERVICE_URI -or $blob -cnotmatch '^https://[a-z0-9.-]+/\z' -or
+        $state -cnotmatch '^[a-z0-9-]+\z' -or $reports -cnotmatch '^[a-z0-9-]+\z' -or $state -ceq $reports) {
+        throw 'Incomplete worker storage settings.'
+    }
+    @{
+        mode='blob'; client=$identity.client; principal=$identity.principal; tenant=$identity.tenant
+        endpoint=$endpoint; blob=$blob; state=$state; reports=$reports
+        leaseUri="${blob}$state/locks/reconciliation.lock"
+    }
+}
+
+function Stop-IgaStorageBinding {
+    $script:IgaStorageInvalid = $true
+    $script:IgaStorageToken = $null
+    $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
+    if ($null -ne $script:IgaStorageHealth) {
+        $script:IgaStorageHealth.bindingLost = $true
+        $script:IgaStorageHealth.lost = $true
+    }
+    $failure = [InvalidOperationException]::new('Storage binding is missing or changed. Further requests are blocked.')
+    $failure.Data['IgaLeaseLost'] = $true
+    $failure.Data['IgaStorageInvalid'] = $true
+    throw $failure
+}
+
+function Get-IgaStorageBinding {
+    param($Lock = $script:IgaReconciliationLock)
+    try {
+        if ($script:IgaStorageInvalid -or ($null -ne $script:IgaStorageHealth -and $script:IgaStorageHealth.bindingLost)) {
+            throw 'Storage invalidated.'
+        }
+        $current = Get-IgaStorageSettings
+        if ($null -eq $script:IgaStorageBinding) {
+            # A token without a binding has no reusable provenance.
+            $script:IgaStorageToken = $null
+            $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
+            $script:IgaStorageBinding = $current
+        }
+        $bound = $script:IgaStorageBinding
+        foreach ($key in $bound.Keys) {
+            if ($current[$key] -cne $bound[$key]) { throw 'Storage settings changed.' }
+        }
+        if ($bound.mode -eq 'blob' -and $null -ne $script:IgaContext) {
+            $foundation = $script:IgaContext.foundation
+            if ($foundation.stateContainerName -isnot [string] -or $foundation.reportsContainerName -isnot [string] -or
+                $foundation.stateContainerName -cne $bound.state -or $foundation.reportsContainerName -cne $bound.reports) {
+                throw 'Storage containers changed.'
+            }
+        }
+        if ($null -ne $Lock -and ($Lock.mode -cne $bound.mode -or
+            ($bound.mode -eq 'blob' -and $Lock.uri -cne $bound.leaseUri))) {
+            throw 'Lease destination changed.'
+        }
+        return $bound
+    }
+    catch { Stop-IgaStorageBinding }
+}
+
+function Get-IgaPersistenceMode {
+    (Get-IgaStorageBinding).mode
 }
 
 function Get-IgaAttributeSolutionObjectType {
@@ -1534,7 +1613,7 @@ function Get-IgaLocalPersistencePath {
         [string]$BlobName
     )
 
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) 'azd-entra-iga'
+    $root = Join-Path (Get-IgaStorageBinding).root 'azd-entra-iga'
     $path = Join-Path $root $ContainerName
     foreach ($segment in $BlobName.Split('/', [System.StringSplitOptions]::RemoveEmptyEntries)) {
         $path = Join-Path $path $segment
@@ -1544,35 +1623,32 @@ function Get-IgaLocalPersistencePath {
 }
 
 function Get-IgaStorageAccessToken {
-    if ($script:IgaStorageToken -and $script:IgaStorageTokenExpiresAt -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
+    $binding = Get-IgaStorageBinding
+    if ($binding.mode -ne 'blob') { Stop-IgaStorageBinding }
+    if ($script:IgaStorageToken -and $script:IgaStorageTokenExpiresAt -gt [datetime]::UtcNow.AddMinutes(5)) {
         return $script:IgaStorageToken
     }
 
     $resource = [uri]::EscapeDataString('https://storage.azure.com/')
-    $clientId = $env:IGA_MANAGED_IDENTITY_CLIENT_ID
-    $tokenUri = $null
-    $headers = @{}
-
-    if (-not [string]::IsNullOrWhiteSpace($env:IDENTITY_ENDPOINT) -and -not [string]::IsNullOrWhiteSpace($env:IDENTITY_HEADER)) {
-        $tokenUri = "$($env:IDENTITY_ENDPOINT)?api-version=2019-08-01&resource=$resource"
-        if (-not [string]::IsNullOrWhiteSpace($clientId)) {
-            $tokenUri = "$tokenUri&client_id=$([uri]::EscapeDataString($clientId))"
-        }
-
-        $headers['X-IDENTITY-HEADER'] = $env:IDENTITY_HEADER
+    $tokenUri = "$($binding.endpoint)?api-version=2019-08-01&resource=$resource&client_id=$($binding.client)"
+    $headers = @{ 'X-IDENTITY-HEADER' = $env:IDENTITY_HEADER }
+    try {
+        $response = Invoke-RestMethod -Method GET -Uri $tokenUri -Headers $headers -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction Stop
+        $expires = [DateTimeOffset]::FromUnixTimeSeconds([long]$response.expires_on).UtcDateTime
+        if ($response.access_token -isnot [string] -or [string]::IsNullOrWhiteSpace($response.access_token) -or
+            $expires -le [datetime]::UtcNow) { throw 'Invalid storage response.' }
     }
-    else {
-        $tokenUri = "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2019-08-01&resource=$resource"
-        if (-not [string]::IsNullOrWhiteSpace($clientId)) {
-            $tokenUri = "$tokenUri&client_id=$([uri]::EscapeDataString($clientId))"
-        }
-
-        $headers['Metadata'] = 'true'
+    catch {
+        $null = Get-IgaStorageBinding
+        throw 'Managed identity storage token acquisition failed.'
     }
-
-    $tokenResponse = Invoke-RestMethod -Method GET -Uri $tokenUri -Headers $headers -TimeoutSec 10
-    $script:IgaStorageToken = $tokenResponse.access_token
-    $script:IgaStorageTokenExpiresAt = (Get-Date '1970-01-01T00:00:00Z').AddSeconds([double]$tokenResponse.expires_on).ToUniversalTime()
+    $null = Get-IgaStorageBinding
+    $selector = Get-IgaObjectPropertyEntry $response 'client_id'
+    if ($selector.present -and ($selector.ambiguous -or $selector.value -isnot [string] -or $selector.value -ine $binding.client)) {
+        Stop-IgaStorageBinding
+    }
+    $script:IgaStorageToken = $response.access_token
+    $script:IgaStorageTokenExpiresAt = $expires
     $script:IgaStorageToken
 }
 
@@ -1609,8 +1685,8 @@ function Invoke-IgaStorageRequest {
         [switch]$CreateOnly
     )
 
-    $mode = Get-IgaPersistenceMode
-    if ($mode -eq 'filesystem') {
+    $binding = Get-IgaStorageBinding
+    if ($binding.mode -eq 'filesystem') {
         $path = Get-IgaLocalPersistencePath -ContainerName $ContainerName -BlobName $BlobName
         switch ($Method) {
             'GET' {
@@ -1639,7 +1715,9 @@ function Invoke-IgaStorageRequest {
         }
     }
 
-    $blobUri = "{0}{1}/{2}" -f $env:AzureWebJobsStorage__blobServiceUri, $ContainerName, (ConvertTo-IgaBlobRelativePath -BlobName $BlobName)
+    $expectedContainer = if ($BlobName.StartsWith('solutions/')) { $binding.state } else { $binding.reports }
+    if ($ContainerName -cne $expectedContainer) { Stop-IgaStorageBinding }
+    $blobUri = "{0}{1}/{2}" -f $binding.blob, $ContainerName, (ConvertTo-IgaBlobRelativePath -BlobName $BlobName)
     $headers = @{
         Authorization = "Bearer $(Get-IgaStorageAccessToken)"
         'x-ms-version' = '2023-11-03'
@@ -1654,22 +1732,25 @@ function Invoke-IgaStorageRequest {
         if ($Method -eq 'PUT' -and ($ContainerName -eq $script:IgaContext.foundation.stateContainerName -or $BlobName -in @('latest.json', 'pending-approval.json'))) {
             Assert-IgaReconciliationLock -RequireLock
         }
+        $null = Get-IgaStorageBinding
         if ($PSBoundParameters.ContainsKey('Body')) {
-            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8' -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 20
         }
-        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -TimeoutSec 20
+        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 20
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
         if ($Method -eq 'GET' -and $statusCode -eq 404) {
             return $null
         }
-        throw
+        if ($_.Exception.Data['IgaLeaseLost']) { throw }
+        throw 'Blob storage request failed.'
     }
 }
 
 function Enter-IgaReconciliationLock {
-    $mode = Get-IgaPersistenceMode
+    $binding = Get-IgaStorageBinding
+    $mode = $binding.mode
     if ($mode -eq 'filesystem') {
         $path = Get-IgaLocalPersistencePath -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName 'locks/reconciliation.lock'
         $directory = Split-Path -Parent $path
@@ -1683,7 +1764,7 @@ function Enter-IgaReconciliationLock {
         catch [System.IO.IOException] { return $null }
     }
 
-    $blobUri = "{0}{1}/{2}" -f $env:AzureWebJobsStorage__blobServiceUri, $script:IgaContext.foundation.stateContainerName, (ConvertTo-IgaBlobRelativePath -BlobName 'locks/reconciliation.lock')
+    $blobUri = $binding.leaseUri
     $headers = @{
         Authorization = "Bearer $(Get-IgaStorageAccessToken)"
         'x-ms-version' = '2023-11-03'
@@ -1693,7 +1774,8 @@ function Enter-IgaReconciliationLock {
     }
     try {
         try {
-            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
+            $null = Get-IgaStorageBinding
+            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
         }
         catch {
             $createStatusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
@@ -1709,15 +1791,18 @@ function Enter-IgaReconciliationLock {
             'x-ms-lease-duration' = '60'
             'x-ms-proposed-lease-id' = $proposedLeaseId
         }
+        $null = Get-IgaStorageBinding
         $acquiredAt = [Environment]::TickCount64
-        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
         $renewal = Start-IgaLeaseRenewal -Uri $blobUri -LeaseId $proposedLeaseId -AcquiredAt $acquiredAt
+        $script:IgaStorageHealth = $renewal.state
         return @{ mode = $mode; uri = $blobUri; leaseId = $proposedLeaseId; renewal = $renewal }
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
         if ($statusCode -eq 409) { return $null }
-        throw
+        if ($_.Exception.Data['IgaLeaseLost']) { throw }
+        throw 'Blob lease acquisition failed.'
     }
 }
 
@@ -1728,21 +1813,23 @@ function Exit-IgaReconciliationLock {
         $Lock.stream.Dispose()
         return
     }
-    [string]$lockUri = $Lock.uri
-    [string]$leaseId = $Lock.leaseId
     Stop-IgaLeaseRenewal -Renewal $Lock.renewal
-    $headers = @{
-        Authorization = "Bearer $(Get-IgaStorageAccessToken)"
-        'x-ms-version' = '2023-11-03'
-        'x-ms-date' = (Get-Date).ToUniversalTime().ToString('R')
-        'x-ms-lease-action' = 'release'
-        'x-ms-lease-id' = $leaseId
-    }
     try {
-        Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+        $lockUri = (Get-IgaStorageBinding -Lock $Lock).leaseUri
+        $headers = @{
+            Authorization = "Bearer $(Get-IgaStorageAccessToken)"
+            'x-ms-version' = '2023-11-03'
+            'x-ms-date' = (Get-Date).ToUniversalTime().ToString('R')
+            'x-ms-lease-action' = 'release'
+            'x-ms-lease-id' = $Lock.leaseId
+        }
+        $null = Get-IgaStorageBinding -Lock $Lock
+        Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
     }
     catch {
-        if ((Get-IgaExceptionStatusCode -ErrorRecord $_) -notin @(409, 412)) { throw }
+        # Never release through a changed binding. The finite lease expires.
+        if ($_.Exception.Data['IgaStorageInvalid']) { return }
+        if ((Get-IgaExceptionStatusCode -ErrorRecord $_) -notin @(409, 412)) { throw 'Blob lease release failed.' }
         # An expired/lost lease must never release the replacement owner's lease.
     }
 }
@@ -3631,7 +3718,7 @@ function Invoke-IgaReconciliation {
                     $script:IgaContext.report.status = 'failed'
                     Add-IgaError -Code 'reconciliation-lease-lost' -Message 'Lease renewal was lost; the run stopped without replacing shared state or the latest report.'
                     Write-IgaHealthTelemetry -Report $script:IgaContext.report
-                    Save-IgaLockObservation -Report $script:IgaContext.report
+                    if (-not $_.Exception.Data['IgaStorageInvalid']) { Save-IgaLockObservation -Report $script:IgaContext.report }
                 }
             }
         }

@@ -50,6 +50,14 @@ $worker = $apiModules[0].properties.parameters
 $settings = $worker.appSettings.value
 $attachment = $worker.identityId.value
 $site = @($apiModules[0].properties.template.resources | Where-Object { $_.name -ceq 'site' })
+$storage = $site[0].properties.parameters.appSettingsKeyValuePairs.value
+if (-not $storage.Contains("'IGA_PERSISTENCE_MODE', 'blob'") -or
+    -not $storage.Contains("'AzureWebJobsStorage__clientId', parameters('identityClientId')") -or
+    -not $storage.Contains("'AzureWebJobsStorage__credential', 'managedidentity'") -or
+    $storage -cnotmatch "'IGA_BLOB_SERVICE_URI', (?<blob>reference\(resourceId\('Microsoft\.Storage/storageAccounts', parameters\('storageAccountName'\)\), '[^']+'\)\.primaryEndpoints\.blob), " -or
+    -not $storage.Contains("'AzureWebJobsStorage__blobServiceUri', $($Matches.blob),")) {
+    throw 'Storage must select the attached client and the deployed Blob service.'
+}
 $ids = $site[0].properties.parameters.managedIdentities.value.userAssignedResourceIds
 $identity = @($template.resources | Where-Object { $_.name -ceq 'managedIdentity' })
 if ($ids.Count -ne 1 -or $ids[0] -cne "[parameters('identityId')]" -or

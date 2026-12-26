@@ -72,8 +72,11 @@ Assert-IgaTrue 'Graph retry returns result' $retry.result.ok
 
 $module = Import-IgaTestModule
 $lease = Invoke-IgaModule $module {
-    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
-    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state'; reportsContainerName = 'reports' } }
+    Set-Item Function:Get-IgaStorageSettings {
+        @{ mode='blob'; state='state'; reports='reports'; blob='https://account.blob.core.windows.net/'
+           leaseUri='https://account.blob.core.windows.net/state/locks/reconciliation.lock' }
+    }
     $script:webCalls = [System.Collections.Generic.List[object]]::new()
     Set-Item Function:Get-IgaStorageAccessToken { 'token' }
     Set-Item Function:Invoke-WebRequest {
@@ -93,8 +96,11 @@ Assert-IgaEqual 'Blob lease release identifier' $lease.calls[2].leaseId $lease.l
 
 $module = Import-IgaTestModule
 $conflict = Invoke-IgaModule $module {
-    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
-    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state'; reportsContainerName = 'reports' } }
+    Set-Item Function:Get-IgaStorageSettings {
+        @{ mode='blob'; state='state'; reports='reports'; blob='https://account.blob.core.windows.net/'
+           leaseUri='https://account.blob.core.windows.net/state/locks/reconciliation.lock' }
+    }
     Set-Item Function:Get-IgaStorageAccessToken { 'token' }
     Set-Item Function:Invoke-WebRequest {
         param($Method, $Uri, $Headers)
@@ -109,7 +115,6 @@ $conflict = Invoke-IgaModule $module {
     Enter-IgaReconciliationLock
 }
 Assert-IgaTrue 'Blob lease conflict returns no lock' ($null -eq $conflict)
-Remove-Item Env:AzureWebJobsStorage__blobServiceUri -ErrorAction SilentlyContinue
 
 $module = Import-IgaTestModule
 $ownedDescription = Invoke-IgaModule $module { New-IgaManagedDescription -BaseDescription 'Managed group' -SolutionId 'dynamic-department' -Value 'Finance' }
@@ -487,6 +492,15 @@ if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw 'Required worke
 $result = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $suite
 if ($LASTEXITCODE -ne 0 -or -not ($result -cmatch '^IGA worker identity offline tests passed \([1-9][0-9]* assertions\)\.$')) {
     throw 'Required worker identity suite failed or did not complete.'
+}
+$result
+
+
+$suite = Join-Path $PSScriptRoot 'IgaStorageBinding.Tests.ps1'
+if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw 'Required storage binding suite is missing.' }
+$result = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $suite
+if ($LASTEXITCODE -ne 0 -or -not ($result -cmatch '^IGA storage binding offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Required storage binding suite failed or did not complete.'
 }
 $result
 
