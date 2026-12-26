@@ -6,6 +6,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 
+& (Join-Path $PSScriptRoot 'Test-IgaFlexPackage.ps1')
+
 $parseErrors = [System.Collections.Generic.List[object]]::new()
 foreach ($file in @(Get-ChildItem -LiteralPath $repoRoot -Include *.ps1,*.psm1,*.psd1 -File -Recurse | Where-Object { $_.FullName -notmatch '\\src\\modules\\Microsoft\.Graph\.Authentication\\' })) {
     $tokens = $null
@@ -90,4 +92,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Permission inventory validation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Selected permission and catalog validation failed.' }
 & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFlexPackageModes.Tests.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Flex package mode validation failed.' }
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $repoRoot 'tests/IgaFlexPackageInventory.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Flex package inventory validation failed.' }
 Write-Host "Repository validation passed ($($jsonFiles.Count) JSON files, $($solutions.Count) solutions, $($profiles.Count) profiles)."

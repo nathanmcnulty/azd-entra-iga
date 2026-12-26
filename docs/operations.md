@@ -14,12 +14,26 @@ azd up
 
 Staged-pilot mode deploys both Function timers and both Logic App workflows disabled, skips automatic Graph grants and post-deploy reconciliation, and rejects HTTP reconciliation unless `planOnly=true`. It does not grant Graph roles or make a plan safe to apply automatically. Keep the mode enabled while reviewing permissions and reports. For an existing deployment, disabling triggers does not cancel Function executions or Logic App runs already in progress; verify both have drained before relying on the mode. Set `IGA_STAGED_PILOT_MODE=false` and redeploy only after explicitly authorizing automatic non-plan runs and checking each workflow's pending trigger state. Re-enabling a disabled workflow can process unhandled trigger items.
 
-On Linux, prepare the checkout inside a private staging directory with `umask 022`
-before running `azd up`. Flex packages need runtime files that the worker can read.
-Azure Developer CLI preserves the checkout's Unix file modes when it creates the
-ZIP. The POSIX packaging hook stops before ZIP creation if an input file lacks
-any owner, group, or other read permission. If it stops, prepare a fresh copy with readable modes before
-retrying. Keep the staging directory itself private.
+### Reconciler package inputs
+
+Use a fresh checkout or extracted source archive in a private staging
+directory. On Linux use `umask 022` while materializing files. Azure Developer
+CLI preserves Unix file modes in the ZIP. The POSIX check rejects runtime files
+missing any owner, group or other read bit and leaves permissions unchanged.
+
+The service checks `src/` against the case-sensitive
+[runtime inventory](../scripts/flex-package-files.txt) before and after
+packaging. Predeploy repeats the check before any target read. These checks
+work without Git. Keep the 99 listed files, including the hidden SDK signature.
+Review inventory changes alongside any intentional runtime file additions,
+renames or removals. Git ignore rules do not control ZIP membership.
+
+Only the regular file `src/local.settings.json` may be present as an unlisted
+local input. It can remain private and azd excludes it. Keep `appsettings.json`,
+other overlays, links and extra directories outside `src/`. If a check fails,
+discard any output and prepare a clean staging copy. Keep that copy unchanged
+throughout packaging and deployment. These hooks check the source tree and
+cannot attest the contents of a separately supplied ZIP.
 
 Every normal `azd provision` now starts with a fresh, explicitly subscription-scoped ARM read that verifies the selected subscription ID, tenant ID, and current `Enabled` state. Service deployment also verifies the exact existing Function resource and its binding to the emitted user-assigned managed identity resource and principal. Missing, malformed, stale, disabled, or mismatched target metadata stops the hook. The hooks never change the global Azure CLI default. The same guard is repeated immediately before every Graph app-role POST and immediately before the optional post-deploy reconciliation POST.
 

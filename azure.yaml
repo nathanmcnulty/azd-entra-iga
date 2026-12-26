@@ -13,9 +13,11 @@ services:
     host: function
     hooks:
       prepackage:
-        posix:
-          shell: sh
-          run: ../scripts/assert-flex-package-modes.sh
+        shell: pwsh
+        run: ../scripts/Test-IgaFlexPackage.ps1
+      postpackage:
+        shell: pwsh
+        run: ../scripts/Test-IgaFlexPackage.ps1
 hooks:
   preprovision:
     windows:

@@ -11,6 +11,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Test-IgaFlexPackage.ps1')
 . (Join-Path $PSScriptRoot 'IgaOperatorTargetGuard.ps1')
 Assert-IgaFunctionTarget `
     -ExpectedSubscriptionId $ExpectedSubscriptionId `
