@@ -1,10 +1,11 @@
 # Microsoft.Graph.Authentication provenance
 
-The Function package vendors `Microsoft.Graph.Authentication` version **2.38.0** from the [PowerShell Gallery](https://www.powershellgallery.com/packages/Microsoft.Graph.Authentication/2.38.0). No other Microsoft Graph PowerShell modules are vendored or required.
+The Function package vendors `Microsoft.Graph.Authentication` version **2.42.0** from the [PowerShell Gallery](https://www.powershellgallery.com/packages/Microsoft.Graph.Authentication/2.42.0). No other Microsoft Graph PowerShell modules are vendored or required.
 
 - Upstream project: [microsoftgraph/msgraph-sdk-powershell](https://github.com/microsoftgraph/msgraph-sdk-powershell)
 - Package source: PowerShell Gallery
-- Package version: `2.38.0`
+- Package version: `2.42.0`
+- Gallery package SHA-256: `25b730d422c9fd41e10543ed524794a16a501ad47d300dfbb8ea861c30f3b802`
 - License: [MIT](https://github.com/microsoftgraph/msgraph-sdk-powershell/blob/dev/LICENSE)
 - Integrity manifest: `Microsoft.Graph.Authentication.integrity.json`
 

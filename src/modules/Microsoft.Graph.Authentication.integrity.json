@@ -1,298 +1,298 @@
 {
   "schemaVersion": 1,
   "module": "Microsoft.Graph.Authentication",
-  "version": "2.38.0",
-  "source": "https://www.powershellgallery.com/packages/Microsoft.Graph.Authentication/2.38.0",
+  "version": "2.42.0",
+  "source": "https://www.powershellgallery.com/packages/Microsoft.Graph.Authentication/2.42.0",
   "files": [
     {
-      "path": "2.38.0/.signature.p7s",
-      "sha256": "1f1734420d5ffeca8dcc719739aa5ec5bbf73eafa571808fa551f47c08e0b195",
-      "size": 12872
+      "path": "2.42.0/.signature.p7s",
+      "sha256": "7329e873b5eb818644f4aa038f06725524a994d796cceccf6935a5bfede367b4",
+      "size": 13129
     },
     {
-      "path": "2.38.0/custom/common/GraphCommand.ps1",
-      "sha256": "2876e3420d56ffbb7b26f1c62f2f3a483769f01137f14a1e1e5003880b16a7c4",
-      "size": 18776
+      "path": "2.42.0/custom/common/GraphCommand.ps1",
+      "sha256": "407ece3757e4c13c9a036d6841189eaf91389a6780611361421c6b02a2cf1596",
+      "size": 18832
     },
     {
-      "path": "2.38.0/custom/common/GraphUri.ps1",
-      "sha256": "963012e34c35374057b20f6fd506b9d61de71d867c8c771d2fff2ef95b5c12bc",
+      "path": "2.42.0/custom/common/GraphUri.ps1",
+      "sha256": "0c546870a3bfd6cb0ce9e61bb866884836ce9ea912c1dbf8cd307399163ee10b",
       "size": 19219
     },
     {
-      "path": "2.38.0/custom/common/MgCommandMetadata.json",
-      "sha256": "979937e591bf13846d76dcc2e0646bebbe659e46bc5a96437f34851f49b09e15",
-      "size": 21798203
+      "path": "2.42.0/custom/common/MgCommandMetadata.json",
+      "sha256": "0972cc44ef6224e15571f64f1e69ee2e3b61a5ed8d95febb396ce0f55523243c",
+      "size": 22877647
     },
     {
-      "path": "2.38.0/custom/common/MgLegacyCommandMapping.json",
+      "path": "2.42.0/custom/common/MgLegacyCommandMapping.json",
       "sha256": "3134268a199e49071a31869c74731126b4757071ea1d84abe9cb9200c3d2b601",
       "size": 27734
     },
     {
-      "path": "2.38.0/custom/common/MSGraphServicePrincipalPermissions.json",
+      "path": "2.42.0/custom/common/MSGraphServicePrincipalPermissions.json",
       "sha256": "b9182ce7e7cf70bfa6801e7212865369df68fe9e8c7ec4881bd83230c31d4783",
       "size": 287572
     },
     {
-      "path": "2.38.0/custom/common/Permissions.ps1",
-      "sha256": "e8af88ff3098afa4fba64778199f425d53bfe7845626673dd20f171c78577e57",
-      "size": 19470
+      "path": "2.42.0/custom/common/Permissions.ps1",
+      "sha256": "e44e932a9d1afeebd1e3b4597f3c140bc46255467b0ae80f1507598dc5e367e6",
+      "size": 19932
     },
     {
-      "path": "2.38.0/custom/Find-MgGraphCommand.ps1",
-      "sha256": "5fc112baa4f433a4aa49efd3f10990cfbc1eb763b3526fc7150d5762927886ff",
-      "size": 23914
+      "path": "2.42.0/custom/Find-MgGraphCommand.ps1",
+      "sha256": "c5909d8b14f82052c6fe4c2e29ab738e0712016aae696322dba81ddb1994c516",
+      "size": 23738
     },
     {
-      "path": "2.38.0/custom/Find-MgGraphPermission.ps1",
-      "sha256": "fdab3674de9d5f0f401d743c91673a235ddeb055ecdbea5c1068095b926bb660",
-      "size": 16921
+      "path": "2.42.0/custom/Find-MgGraphPermission.ps1",
+      "sha256": "c041972b0b2afac162a723485fdca7a6eee69cd6fd59abb10bd27c19a717cf7c",
+      "size": 16865
     },
     {
-      "path": "2.38.0/custom/ParameterCompleters.ps1",
-      "sha256": "cfe906997f18dbbdcef31d61def23e02ff8dd56f8e458ab64bc554f58174d485",
-      "size": 15807
+      "path": "2.42.0/custom/ParameterCompleters.ps1",
+      "sha256": "65b43f6293570b9a2abd07f2db21b85f544fe6ee23e35a66543a458a1c571be2",
+      "size": 15803
     },
     {
-      "path": "2.38.0/Dependencies/Azure.Identity.Broker.dll",
+      "path": "2.42.0/Dependencies/Azure.Identity.Broker.dll",
       "sha256": "d496427d514094b4074793076cfa644093048d3c1f05564201f738f64d59af5a",
       "size": 20040
     },
     {
-      "path": "2.38.0/Dependencies/Azure.Identity.dll",
+      "path": "2.42.0/Dependencies/Azure.Identity.dll",
       "sha256": "e0eab155e32fe91169eb41ba409664c29f2db9775f5d9384ec39beae50abd17e",
       "size": 418376
     },
     {
-      "path": "2.38.0/Dependencies/Core/Azure.Core.dll",
+      "path": "2.42.0/Dependencies/Core/Azure.Core.dll",
       "sha256": "f734878c493959695f189f6d52d72d9a4601152e1486950895b0628160784cb5",
       "size": 437832
     },
     {
-      "path": "2.38.0/Dependencies/Core/Microsoft.Graph.Core.dll",
+      "path": "2.42.0/Dependencies/Core/Microsoft.Graph.Authentication.Core.dll",
+      "sha256": "60aa3a19a4bcc6aff438687b3ffbf022e714e50b98ccecb06683fca4b308e9fb",
+      "size": 83296
+    },
+    {
+      "path": "2.42.0/Dependencies/Core/Microsoft.Graph.Authentication.Loader.dll",
+      "sha256": "40a453271746c64dc82bb7db1cbff66626ee4e64b1052453642855aedbe44e69",
+      "size": 11264
+    },
+    {
+      "path": "2.42.0/Dependencies/Core/Microsoft.Graph.Core.dll",
       "sha256": "8ed71f053b7e3827796f4e51dbd63d91243f4904882ed910c480c13ac95d67c8",
       "size": 132408
     },
     {
-      "path": "2.38.0/Dependencies/Core/Microsoft.Identity.Client.dll",
-      "sha256": "a4026acca683bda7147707bdd50ea43f52810e53b4bdf0ddab886b927e1cbff0",
-      "size": 1732640
+      "path": "2.42.0/Dependencies/Core/Microsoft.Identity.Client.dll",
+      "sha256": "a3ddcc58ac9a14b91c44cd18b8e0b86ad0a156a6e28c31844a1695f6f0c66eaa",
+      "size": 1269056
     },
     {
-      "path": "2.38.0/Dependencies/Core/Microsoft.Identity.Client.Extensions.Msal.dll",
-      "sha256": "240a57b61290e67067efc7da0fe9bb18682eb9109bf8b7d83fc0cc559dd071dc",
-      "size": 65568
+      "path": "2.42.0/Dependencies/Core/Microsoft.Identity.Client.Extensions.Msal.dll",
+      "sha256": "6345d4afe62ea2227c19397c1ea2aaa069593e25c4e7633c92c1bbb71a447cbe",
+      "size": 65832
     },
     {
-      "path": "2.38.0/Dependencies/Core/Newtonsoft.Json.dll",
-      "sha256": "22c649f75fce5be7c7ccda8880473b634ef69ecf33f5d1ab8ad892caf47d5a07",
-      "size": 712464
-    },
-    {
-      "path": "2.38.0/Dependencies/Desktop/Azure.Core.dll",
+      "path": "2.42.0/Dependencies/Desktop/Azure.Core.dll",
       "sha256": "62467da33671efb6fb573092300a75c103ca1d6b335fe40e204417012ef43a6f",
       "size": 447048
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/Microsoft.Graph.Core.dll",
+      "path": "2.42.0/Dependencies/Desktop/Microsoft.Graph.Authentication.Core.dll",
+      "sha256": "de896391fc6dc889e5613b409f0805b0ecde3e93fe58c932a38d416d8ae90a14",
+      "size": 82744
+    },
+    {
+      "path": "2.42.0/Dependencies/Desktop/Microsoft.Graph.Core.dll",
       "sha256": "7e48f6b618182fc8024c3ba1aa8c39e77f1d6e5178aca5860ce683f9c77d3a0c",
       "size": 132920
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/Microsoft.Identity.Client.dll",
-      "sha256": "7011e0fc3061b9e11708db94b1d674c0da7643a6ce731786cae2e49cc649dd4b",
-      "size": 1791520
+      "path": "2.42.0/Dependencies/Desktop/Microsoft.Identity.Client.dll",
+      "sha256": "d6b6664678e2b77e2a2a66f6340421ce3626ebd125c6514460a215e68f283468",
+      "size": 1316664
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/Microsoft.Identity.Client.Extensions.Msal.dll",
-      "sha256": "240a57b61290e67067efc7da0fe9bb18682eb9109bf8b7d83fc0cc559dd071dc",
-      "size": 65568
+      "path": "2.42.0/Dependencies/Desktop/Microsoft.Identity.Client.Extensions.Msal.dll",
+      "sha256": "6345d4afe62ea2227c19397c1ea2aaa069593e25c4e7633c92c1bbb71a447cbe",
+      "size": 65832
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/Newtonsoft.Json.dll",
-      "sha256": "e1e27af7b07eeedf5ce71a9255f0422816a6fc5849a483c6714e1b472044fa9d",
-      "size": 711952
-    },
-    {
-      "path": "2.38.0/Dependencies/Desktop/System.Diagnostics.DiagnosticSource.dll",
+      "path": "2.42.0/Dependencies/Desktop/System.Diagnostics.DiagnosticSource.dll",
       "sha256": "13ca81ef43a562d30985230811fa1a2904bfd16385fc2714e6fa79fd93f4b93f",
       "size": 223496
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/System.Net.Http.WinHttpHandler.dll",
+      "path": "2.42.0/Dependencies/Desktop/System.Net.Http.WinHttpHandler.dll",
       "sha256": "668aea7bc234fe764653420764ff8add913505117c7ada77b3ffd14be8cee991",
       "size": 160528
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/System.Numerics.Vectors.dll",
+      "path": "2.42.0/Dependencies/Desktop/System.Numerics.Vectors.dll",
       "sha256": "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9",
       "size": 110344
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/System.Runtime.CompilerServices.Unsafe.dll",
+      "path": "2.42.0/Dependencies/Desktop/System.Runtime.CompilerServices.Unsafe.dll",
       "sha256": "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf",
       "size": 19256
     },
     {
-      "path": "2.38.0/Dependencies/Desktop/System.Security.Cryptography.ProtectedData.dll",
+      "path": "2.42.0/Dependencies/Desktop/System.Security.Cryptography.ProtectedData.dll",
       "sha256": "a79ad1e9e7205bd790f40d6c1900baf1a9c8caa06089878d24ed3599ac3228a9",
       "size": 23696
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Bcl.AsyncInterfaces.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Bcl.AsyncInterfaces.dll",
       "sha256": "11a79a2f4b4e5cf1bd4c898bde50cdcdbf5f0dc0aad1521d5a4178e5b21904fc",
       "size": 27912
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Identity.Client.Broker.dll",
-      "sha256": "e5f43e196417cf516f5dd5a2c871637aaa217e61847b2be41f95726bf497977d",
-      "size": 73248
+      "path": "2.42.0/Dependencies/Microsoft.Identity.Client.Broker.dll",
+      "sha256": "7900409eb45971dcb22642ccab372deec6415523b894afd50227731e29a9144d",
+      "size": 74032
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Identity.Client.NativeInterop.dll",
-      "sha256": "ee5a5ed364ebb707665ba66ddaf88582497773257b9f81bb2261af1f8048d844",
-      "size": 92728
+      "path": "2.42.0/Dependencies/Microsoft.Identity.Client.NativeInterop.dll",
+      "sha256": "8fb216a9f4162a3435f7f6e4a9c97da1f753014cdac88b6c0b87e287223e0fee",
+      "size": 97056
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.IdentityModel.Abstractions.dll",
+      "path": "2.42.0/Dependencies/Microsoft.IdentityModel.Abstractions.dll",
       "sha256": "d3d370e3071f640810bc541542e72cc13eb654db02934d3e407ac4682efbebf5",
       "size": 19768
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Abstractions.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Abstractions.dll",
       "sha256": "97fa7e80ca75c28867fafc9fbb290968b66ba228aa6c08929814bb66dfb92b16",
       "size": 98104
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Authentication.Azure.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Authentication.Azure.dll",
       "sha256": "af23fa2a3e2b815a26f8ac75e8efcfe419421c41c3d0b714a32b54b1204fe063",
       "size": 22328
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Http.HttpClientLibrary.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Http.HttpClientLibrary.dll",
       "sha256": "aecb61fc5203e0c82cf55c41dd0d7251d8cfbe02d8a62ad2978d9cf8e94285b5",
       "size": 99640
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Serialization.Form.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Serialization.Form.dll",
       "sha256": "4c2f9ff60ece8e75d92afe4b72936a6c190622b1f6b470d63815a0c55b0a1987",
       "size": 36192
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Serialization.Json.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Serialization.Json.dll",
       "sha256": "bcd21d1a09d1f81b31faa4c2241523d03b828597017990d22a0cadf95ba1ab31",
       "size": 69944
     },
     {
-      "path": "2.38.0/Dependencies/Microsoft.Kiota.Serialization.Text.dll",
+      "path": "2.42.0/Dependencies/Microsoft.Kiota.Serialization.Text.dll",
       "sha256": "7dde2cbb9299a83d1bf7775b2b3b04df7526c67cc797280e649d9eb613869a75",
       "size": 27448
     },
     {
-      "path": "2.38.0/Dependencies/msalruntime_arm64.dll",
-      "sha256": "b8b2515790b693af8a0c92bcca12572023a31673972860971cbb752d96b603ea",
-      "size": 3102792
+      "path": "2.42.0/Dependencies/msalruntime_arm64.dll",
+      "sha256": "74a06ead92211a70b6622e54935f34e99f69e01209013b6a35cdf492709a05c5",
+      "size": 3442984
     },
     {
-      "path": "2.38.0/Dependencies/msalruntime_x86.dll",
-      "sha256": "522a28a0f14ab13ca177957e4f4db0201879960d43cc6594e3f54dc60ca4ca2a",
-      "size": 2565176
+      "path": "2.42.0/Dependencies/msalruntime_x86.dll",
+      "sha256": "99bb16ff1aeee8a19f42a2dfeab5db2989f7bed90935c76a90c731c0744affc3",
+      "size": 2779416
     },
     {
-      "path": "2.38.0/Dependencies/msalruntime.dll",
-      "sha256": "bcd4776cf7b0320e413836b8023edc684a26ced6929da4e08b26e079b772fddc",
-      "size": 2920992
+      "path": "2.42.0/Dependencies/msalruntime.dll",
+      "sha256": "8e915c71452c0676b84178ca55b64c875e21dba1fdca425b42e8131fd1ca2ed3",
+      "size": 3233568
     },
     {
-      "path": "2.38.0/Dependencies/System.Buffers.dll",
+      "path": "2.42.0/Dependencies/System.Buffers.dll",
       "sha256": "aa4d023d710b7dab42ccce349491a4f5e2cee51ee858fac5e4856a72f174d433",
       "size": 23832
     },
     {
-      "path": "2.38.0/Dependencies/System.ClientModel.dll",
+      "path": "2.42.0/Dependencies/System.ClientModel.dll",
       "sha256": "0b49fd44c751de7a9fd7eb0a3a1104fbfb3bd5d8d616f4af5b3ca6c98a8dd614",
       "size": 246816
     },
     {
-      "path": "2.38.0/Dependencies/System.Diagnostics.DiagnosticSource.dll",
+      "path": "2.42.0/Dependencies/System.Diagnostics.DiagnosticSource.dll",
       "sha256": "9137a2621f11f561d2d70dabc6efdadf1470ae0eab701a74b68cd415b4fbd85c",
       "size": 210232
     },
     {
-      "path": "2.38.0/Dependencies/System.IO.Pipelines.dll",
+      "path": "2.42.0/Dependencies/System.IO.Pipelines.dll",
       "sha256": "e3e406eaddec3c2de15ccd52e200341ad36305431ee3646220fc8db54f4b9d01",
       "size": 85816
     },
     {
-      "path": "2.38.0/Dependencies/System.Memory.Data.dll",
+      "path": "2.42.0/Dependencies/System.Memory.Data.dll",
       "sha256": "44c00fe75e4dcebe721beca4f4d0e53f34d853340b2a51b2137cd8fa7b9bf683",
       "size": 38664
     },
     {
-      "path": "2.38.0/Dependencies/System.Memory.dll",
+      "path": "2.42.0/Dependencies/System.Memory.dll",
       "sha256": "9052f3b6f64b7b70e54fa417e46027de1320de0713881fccbcb427ecedda287a",
       "size": 145176
     },
     {
-      "path": "2.38.0/Dependencies/System.Text.Encodings.Web.dll",
+      "path": "2.42.0/Dependencies/System.Text.Encodings.Web.dll",
       "sha256": "eb0de3e7a54cb63d6756dc7aaf075d9373cc8751ccd841028b5b00f5003e18e8",
       "size": 87816
     },
     {
-      "path": "2.38.0/Dependencies/System.Text.Json.dll",
+      "path": "2.42.0/Dependencies/System.Text.Json.dll",
       "sha256": "aaaf02a7f7e612de57d0a58bf44964a398b6768d983c27145d12386d04984a65",
       "size": 768264
     },
     {
-      "path": "2.38.0/Dependencies/System.Threading.Tasks.Extensions.dll",
+      "path": "2.42.0/Dependencies/System.Threading.Tasks.Extensions.dll",
       "sha256": "bb1655039bad6141a4739e39793e787545380f8cb59de6c431d1c92a67bd351b",
       "size": 27936
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication-Help.xml",
+      "path": "2.42.0/Microsoft.Graph.Authentication-Help.xml",
       "sha256": "7512c56ab4a9ad634766e57e6bb25aae323dbcbfe91f494e08f2d87bde2b8b08",
       "size": 48783
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.Core.dll",
-      "sha256": "5118bcaa4f324e50b5e4f2edad144006e053fc605e9cc082315058e950acfb5b",
-      "size": 61280
+      "path": "2.42.0/Microsoft.Graph.Authentication.dll",
+      "sha256": "9d4cd86f263040c8ea80621f43ae7a531947b3edbc1c9ec58da3d84457acf598",
+      "size": 161080
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.dll",
-      "sha256": "0cabe61ff101deafee86c7ee8983967fbb7a21596f4723675f94c25e7fdb218c",
-      "size": 164664
+      "path": "2.42.0/Microsoft.Graph.Authentication.dll-Help.xml",
+      "sha256": "fbd2702b4d9838106eeea0b8a0c92348c9f8653244989543620398ffd56ff931",
+      "size": 161727
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.dll-Help.xml",
-      "sha256": "bb65bb045aa619ae1c935972ce9c3badd1102743ef7998269e428247afd24d43",
-      "size": 154362
+      "path": "2.42.0/Microsoft.Graph.Authentication.format.ps1xml",
+      "sha256": "3ef54fc157f8dfef29860f758ce6a1517c326718473d6419b6e04ccb3728b2a1",
+      "size": 20985
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.format.ps1xml",
-      "sha256": "30050235270ec8b73d9387916fa896afce1d638e0951fcf357750839a1cd6d7f",
-      "size": 20981
+      "path": "2.42.0/Microsoft.Graph.Authentication.psd1",
+      "sha256": "7eae31ec1a7b8468a32b801d4b746389c0b8913aa86c8bc0bf18f04ffe923285",
+      "size": 19465
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.psd1",
-      "sha256": "1e1fefa5f35bbb09bf1129d81c525192fd420d6b6cba63fb89b32847bad56bba",
-      "size": 19615
+      "path": "2.42.0/Microsoft.Graph.Authentication.psm1",
+      "sha256": "72c1a6740a2481bad9a2517e54872f24ab0b9d6eecef7adeef1a0135e70da77a",
+      "size": 16901
     },
     {
-      "path": "2.38.0/Microsoft.Graph.Authentication.psm1",
-      "sha256": "190a4d6c458dc0617732393f51ac73edd8b718afd19e176bb087463f8bee9e5a",
-      "size": 14904
+      "path": "2.42.0/Newtonsoft.Json.dll",
+      "sha256": "8c1dd5c184b4e2e7ead06971ff3ebcb46783be972292d1deb1061744369b4d80",
+      "size": 705296
     },
     {
-      "path": "2.38.0/PSGetModuleInfo.xml",
-      "sha256": "c3afa8df1e85238cd6c9ae842d163bb4262e38d889e8aa89682095ddadfd02ce",
-      "size": 9198
-    },
-    {
-      "path": "2.38.0/StartupScripts/ExportCustomCommands.ps1",
-      "sha256": "ca12ed2ecbc9b1452740fda1c872de715cf752897b842c965d2ba6af827db4f7",
-      "size": 15069
+      "path": "2.42.0/StartupScripts/ExportCustomCommands.ps1",
+      "sha256": "66f6ac58f1d9463038b18241bd3ebbafb7fcec248ad8b13c768f9311a4b3a784",
+      "size": 15121
     }
   ]
 }

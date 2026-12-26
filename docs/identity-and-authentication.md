@@ -14,7 +14,7 @@ The Function App uses a managed identity and Microsoft Graph REST through `Micro
 
 On Linux Flex Consumption, PowerShell managed dependencies are not supported for this workload. The app vendors `Microsoft.Graph.Authentication` under `src\modules\` and imports it explicitly at runtime.
 
-The vendored dependency is pinned to version `2.38.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
+The vendored dependency is pinned to version `2.42.0`. Its PowerShell Gallery source, upstream MIT license, exact packaged file inventory, sizes, and SHA-256 digests are documented under `src\modules\Microsoft.Graph.Authentication.PROVENANCE.md` and `src\modules\Microsoft.Graph.Authentication.integrity.json`. No other Graph PowerShell modules are included in the Function package.
 
 This runtime dependency is distinct from the optional `graph-delegated-authentication` component in `azd-reference`. That component coordinates an operator-selected delegated Graph session; it is not vendored or used here. The current permission-grant script imports the pinned SDK, obtains a Microsoft Graph token from the selected Azure CLI session, and passes that token to `Connect-MgGraph`. Replacing that route requires an explicit trusted tenant, expected administrator account, delegated scope set, harmless read-only probe, interaction policy, and inherited-context replacement policy. No component lock or unused coordinator code is added before those choices are reviewed.
 
