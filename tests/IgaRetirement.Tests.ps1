@@ -154,6 +154,68 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
         Expect-Rejection "$action failed final save restart"
     }
 
+    # The live SDK policy read runs after the retirement checkpoint. Exercise
+    # the real storage binding and lease checks across that exact boundary.
+    & {
+        function Get-IgaPersistenceMode { 'blob' }
+        function Get-IgaStorageSettings {
+            @{ mode='blob'; state='state'; reports='reports'; blob=$script:blob
+               leaseUri="$($script:blob)state/locks/reconciliation.lock" }
+        }
+        function Get-MgRequestContext {
+            $script:policyReads++
+            if ($script:policyReads -eq 1) {
+                $script:checkpointJson = $script:blobs[$statePath]
+                switch ($case) {
+                    'destination' { $script:blob = 'https://changed.invalid/' }
+                    'renewal' {
+                        $script:IgaStorageHealth.bindingLost = $true
+                        $script:IgaStorageHealth.lost = $true
+                    }
+                }
+            }
+            [pscustomobject]@{ MaxRetry=0 }
+        }
+
+        foreach ($case in 'stable','destination','renewal') {
+            Initialize-Fixture tombstone
+            $script:blob = 'https://fixture.invalid/'
+            $script:policyReads = 0
+            $script:checkpointJson = $null
+            $script:IgaStorageBinding = $null
+            $script:IgaStorageInvalid = $false
+            $script:IgaStorageHealth = [hashtable]::Synchronized(@{
+                bindingLost=$false; lost=$false; lastRenewedAt=[Environment]::TickCount64
+            })
+            $script:IgaReconciliationLock = @{
+                mode='blob'; uri=(Get-IgaStorageSettings).leaseUri
+                renewal=@{ state=$script:IgaStorageHealth; handle=@{ IsCompleted=$false } }
+            }
+            $blocked = $false
+            try { Update-State } catch {
+                if (-not ($_.Exception.Data['IgaLeaseLost'] -and $_.Exception.Data['IgaStorageInvalid'])) { throw }
+                $blocked = $true
+            }
+            $intent = ($script:checkpointJson | ConvertFrom-Json).retirementInFlight
+            Check ($intent.action -ceq 'tombstone' -and $intent.objectId -ceq $objectId -and
+                $intent.approvalToken -ceq $script:token) "$case exact checkpoint before policy read"
+            $unchanged = $script:blobs[$statePath] -ceq $script:checkpointJson
+            Write-Host "Retirement policy read $case blocked=$blocked dispatches=$($script:calls.Count) unchangedIntent=$unchanged"
+            if ($case -eq 'stable') {
+                Check (!$blocked -and $script:calls.Count -eq 1 -and $script:calls[0].method -ceq 'PATCH' -and
+                    $script:calls[0].body.membershipRuleProcessingState -ceq 'Paused' -and
+                    ($script:blobs[$statePath] | ConvertFrom-Json).retirementHistory.Count -eq 1) 'stable bound tombstone'
+                continue
+            }
+            Check ($blocked -and $script:IgaStorageHealth.lost -and $script:IgaStorageHealth.bindingLost) "$case permanently lost"
+            Check ($unchanged -and $script:saves -eq 1 -and !$script:IgaContext.pendingMutationApprovals -and
+                !$script:IgaContext.report.lifecycle.approvedActions.Count) "$case pending intent preserved without approval"
+            Check (!$script:calls.Count -and !$script:sleeps -and $script:policyReads -eq 1) "$case zero dispatches after policy drift"
+        }
+        $script:IgaStorageBinding = $script:IgaStorageHealth = $null
+        $script:IgaStorageInvalid = $false
+    }
+
     foreach ($case in 'absent','duplicate-group','other-id','array-id','other-nickname','unowned','other-value','other-solution',
         'other-type','duplicate-marker','default-tag','custom-tag','flag','missing-report','missing-bound','duplicate-issued',
         'altered-report','failed-report','duplicate-report-id','not-pending','wrong-state','changed-value','blocked-report','wrong-token','prior-completion','duplicate-state','impact','lease','checkpoint') {

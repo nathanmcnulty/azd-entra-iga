@@ -1213,7 +1213,12 @@ function Invoke-IgaGraphRequest {
                 Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
                 Connect-IgaGraph
                 Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
-                if ($Method -ne 'GET') { Assert-IgaGraphWritePolicy }
+                if ($Method -ne 'GET') {
+                    Assert-IgaGraphWritePolicy
+                    # The live policy read can overlap renewal loss or storage drift.
+                    # Revalidate both before entering the dispatch/acknowledgement block.
+                    Assert-IgaReconciliationLock -RequireLock
+                }
                 try {
                     if ($PSBoundParameters.ContainsKey('Body')) {
                         $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject -ErrorAction Stop
