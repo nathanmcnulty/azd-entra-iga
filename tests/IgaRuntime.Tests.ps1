@@ -173,13 +173,12 @@ try {
         $registerAuthenticationStubs = {
             # These commands deliberately replace the SDK. Check real bindings separately.
             function script:Assert-IgaGraphSdk {}
-            function script:Get-MgContext {
-                [pscustomobject]@{
-                    ClientId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID; ManagedIdentityId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID
-                    TenantId=$env:IGA_MANAGED_IDENTITY_TENANT_ID; AuthType='ManagedIdentity'
-                    TokenCredentialType='ManagedIdentity'; ContextScope='Process'; Environment='Global'
-                }
+            $script:runtimeWorkerContext = [pscustomobject]@{
+                ClientId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID; ManagedIdentityId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID
+                TenantId=$env:IGA_MANAGED_IDENTITY_TENANT_ID; AuthType='ManagedIdentity'
+                TokenCredentialType='ManagedIdentity'; ContextScope='Process'; Environment='Global'
             }
+            function script:Get-MgContext { $script:runtimeWorkerContext }
             function script:Set-MgRequestContext {
                 param($MaxRetry, $ClientTimeout)
                 if ($MaxRetry -ne 0 -or $ClientTimeout -ne 20) { throw 'Unexpected request settings.' }

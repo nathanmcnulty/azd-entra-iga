@@ -12,7 +12,7 @@ Hooks reuse the selected Azure CLI identity and acquire resource-specific tokens
 
 The Function App uses a managed identity and Microsoft Graph REST through `Microsoft.Graph.Authentication` + `Invoke-MgGraphRequest`.
 
-ARM supplies the attached Function identity’s client, principal and tenant IDs. The worker requests that client explicitly and checks the Global, Process-scoped managed identity context on every Graph attempt. A changed configuration, context or SDK load invalidates the session. Only GET requests can retry. The SDK selector and client ID cannot attest the principal. Provider evidence tying the deployed identity to its principal, tenant and effective permissions remains required before enabling writes.
+ARM supplies the attached Function identity’s client, principal and tenant IDs. The worker requests that client explicitly and checks the Global, Process-scoped managed identity context on every Graph attempt. A changed configuration, replaced or mutated context, or SDK reload invalidates the session. The worker checks that the live SDK retry limit is zero before each write. Only GET requests can retry. The SDK selector and client ID cannot attest the principal. Provider evidence tying the deployed identity to its principal, tenant and effective permissions remains required before enabling writes.
 
 On Linux Flex Consumption, PowerShell managed dependencies are not supported for this workload. The app vendors `Microsoft.Graph.Authentication` under `src\modules\` and imports it explicitly at runtime.
 

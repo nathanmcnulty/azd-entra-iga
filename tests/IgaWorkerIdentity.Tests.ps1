@@ -27,6 +27,12 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
         Check ($Identity -and $NoWelcome -and $ClientId -ceq $client -and $ContextScope -ceq 'Process' -and
             $Environment -ceq 'Global') 'only explicit worker selector'
     }
+    function Get-MgRequestContext {
+        Check-Gate
+        $script:policyReads++
+        if ($script:policyError) { throw 'Synthetic policy unavailable' }
+        return ,$script:policy
+    }
     function Get-MgContext { Check-Gate; return ,$script:context }
     function Invoke-MgGraphRequest {
         Check-Gate
@@ -48,6 +54,9 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
     function Reset-Fixture {
         $script:IgaGraphSession = $null
         $script:IgaGraphInvalid = $false
+        $script:policy = [pscustomobject]@{ MaxRetry=0 }
+        $script:policyReads = 0
+        $script:policyError = $false
         $script:IgaContext = @{ pendingMutationApprovals=1 }
         $script:IgaReconciliationLock = @{ mode='test' }
         $script:calls = $script:sleeps = $script:connects = 0
@@ -134,5 +143,31 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
     $failed = $false
     try { Write-Worker } catch { $failed = $_.Exception.Message -eq '503' }
     Check ($failed -and $script:calls -eq 1 -and !$script:sleeps) 'uncertain mutation never repeated'
+    Reset-Fixture
+    Connect-IgaGraph
+    $original = $script:context
+    $script:context = $original.PSObject.Copy()
+    Check (-not [object]::ReferenceEquals($original,$script:context) -and
+        ($original | ConvertTo-Json) -ceq ($script:context | ConvertTo-Json)) 'identical values, different object'
+    Expect-Stop { Write-Worker }
+    foreach ($case in 'changed','missing','null','text','array','multiple','error') {
+        Reset-Fixture
+        Connect-IgaGraph
+        switch ($case) {
+            changed { $script:policy.MaxRetry = 2 }
+            missing { $script:policy = [pscustomobject]@{} }
+            null { $script:policy = $null }
+            text { $script:policy.MaxRetry = '0' }
+            array { $script:policy.MaxRetry = @(0) }
+            multiple { $script:policy = @($script:policy,$script:policy) }
+            error { $script:policyError = $true }
+        }
+        Expect-Stop { Write-Worker }
+        Check ($script:policyReads -ge 1) "checked live SDK retry policy on $case"
+    }
+    Reset-Fixture
+    Connect-IgaGraph
+    $before = $script:policyReads
+    Check ((Write-Worker) -eq 'accepted' -and $script:policyReads -gt $before -and $script:calls -eq 1) 'stable object and zero retries'
     Write-Host "IGA worker identity offline tests passed ($script:checks assertions)."
 }

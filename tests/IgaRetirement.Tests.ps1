@@ -9,6 +9,7 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
         Write-Verbose "PASS $Name"
     }
     function Connect-IgaGraph {}
+    function Get-MgRequestContext { [pscustomobject]@{ MaxRetry=0 } }
     function Get-IgaFoundationConfig { $script:foundation }
     function Get-IgaPersistenceMode { 'filesystem' }
     function Start-Sleep { $script:sleeps++ }

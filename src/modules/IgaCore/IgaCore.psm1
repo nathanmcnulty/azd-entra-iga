@@ -1068,7 +1068,7 @@ function Get-IgaRuntimeStatus {
         throw 'Runtime validation could not establish the vendored Graph module.'
     }
     $module = $modules[0]
-    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext', 'Get-MgContext') {
+    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext', 'Get-MgRequestContext', 'Get-MgContext') {
         $command = Get-Command -Name $name -ErrorAction Stop
         if ($command.Version -ne $module.Version -or $command.Module.ModuleBase -cne $module.ModuleBase) {
             throw 'Graph authentication command binding does not match the vendored module.'
@@ -1104,7 +1104,7 @@ function Assert-IgaGraphSdk {
     $loaded = @(Get-Module Microsoft.Graph.Authentication)
     if ($loaded.Count -ne 1 -or -not [object]::ReferenceEquals($loaded[0], $Module) -or
         $Module.Version -ne [version]'2.38.0') { throw 'Worker SDK changed.' }
-    foreach ($name in 'Connect-MgGraph','Set-MgRequestContext','Get-MgContext','Invoke-MgGraphRequest') {
+    foreach ($name in 'Connect-MgGraph','Set-MgRequestContext','Get-MgRequestContext','Get-MgContext','Invoke-MgGraphRequest') {
         $command = Get-Command $name -ErrorAction Stop
         if (-not [object]::ReferenceEquals($command.Module, $Module)) { throw 'Worker command binding changed.' }
     }
@@ -1118,7 +1118,10 @@ function Assert-IgaGraphSession {
         $session.principal -cne $current.principal) { throw 'Worker configuration changed.' }
     Assert-IgaGraphSdk $session.module
     $context = Get-MgContext -ErrorAction Stop
-    if ($null -eq $context -or $context -is [array]) { throw 'Expected one worker context.' }
+    if ($null -eq $context -or $context -is [array] -or
+        -not [object]::ReferenceEquals($session.context, $context)) {
+        throw 'Worker context was cleared or replaced.'
+    }
     # The SDK reports a selector and client, not the ARM service principal ID.
     $expected = @{
         ManagedIdentityId = $session.client
@@ -1139,12 +1142,33 @@ function Assert-IgaGraphSession {
     }
 }
 
+function Stop-IgaGraphSession {
+    $script:IgaGraphSession = $null
+    $script:IgaGraphInvalid = $true
+    $failure = [InvalidOperationException]::new('Worker Graph identity or session could not be verified. Reconciliation stopped.')
+    $failure.Data['IgaGraphInvalid'] = $true
+    throw $failure
+}
+
+function Assert-IgaGraphWritePolicy {
+    try {
+        $policy = Get-MgRequestContext -ErrorAction Stop
+        if ($null -eq $policy -or $policy -is [array]) { throw 'Expected one request policy.' }
+        $retry = Get-IgaObjectPropertyEntry $policy 'MaxRetry'
+        if ($retry.ambiguous -or $retry.value -isnot [int] -or $retry.value -ne 0) {
+            throw 'SDK retries must be disabled.'
+        }
+    }
+    catch { Stop-IgaGraphSession }
+}
+
 function Connect-IgaGraph {
     [Threading.Monitor]::Enter($script:IgaGraphGate)
     try {
         if ($script:IgaGraphInvalid) { throw 'Worker session invalidated.' }
         if ($null -eq $script:IgaGraphSession) {
-            # Snapshot the ARM settings as scalar strings. Never retain a mutable SDK context.
+            # The context reference detects replacement only. Independent ARM values
+            # and fixed SDK fields remain authoritative even on in-place mutation.
             $identity = Get-IgaWorkerIdentity
             $module = Import-IgaGraphModule
             Assert-IgaGraphSdk $module
@@ -1154,16 +1178,13 @@ function Connect-IgaGraph {
             $script:IgaGraphSession = @{
                 client=$identity.client; principal=$identity.principal; tenant=$identity.tenant
                 module=$module; epoch=$epoch
+                context=Get-MgContext -ErrorAction Stop
             }
         }
         Assert-IgaGraphSession
     }
     catch {
-        $script:IgaGraphSession = $null
-        $script:IgaGraphInvalid = $true
-        $failure = [InvalidOperationException]::new('Worker Graph identity or session could not be verified. Reconciliation stopped.')
-        $failure.Data['IgaGraphInvalid'] = $true
-        throw $failure
+        Stop-IgaGraphSession
     }
     finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
 }
@@ -1192,6 +1213,7 @@ function Invoke-IgaGraphRequest {
                 Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
                 Connect-IgaGraph
                 Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
+                if ($Method -ne 'GET') { Assert-IgaGraphWritePolicy }
                 try {
                     if ($PSBoundParameters.ContainsKey('Body')) {
                         $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject -ErrorAction Stop
@@ -1201,6 +1223,7 @@ function Invoke-IgaGraphRequest {
                 finally {
                     # Reject drift even on a failed dispatch, before retry or acknowledgement.
                     Connect-IgaGraph
+                    if ($Method -ne 'GET') { Assert-IgaGraphWritePolicy }
                     Assert-IgaReconciliationLock
                 }
                 return $result
