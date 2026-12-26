@@ -1,0 +1,252 @@
+# All storage and directory traffic terminates at these in-memory fixtures.
+$ErrorActionPreference = 'Stop'
+$core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.psm1') -Force -PassThru
+& $core {
+    $script:checks = 0
+    function Check([bool]$Condition, [string]$Name) {
+        if (-not $Condition) { throw "Retirement assertion failed: $Name" }
+        $script:checks++
+        Write-Verbose "PASS $Name"
+    }
+    function Connect-IgaGraph {}
+    function Get-IgaFoundationConfig { $script:foundation }
+    function Get-IgaPersistenceMode { 'filesystem' }
+    function Start-Sleep { $script:sleeps++ }
+    function Invoke-IgaStorageRequest {
+        param($Method, $ContainerName, $BlobName, $Body, [switch]$CreateOnly)
+        if ($Method -eq 'GET') { return $script:blobs[$BlobName] }
+        if ($Method -ne 'PUT') { throw 'Unexpected storage method.' }
+        if ($ContainerName -eq 'state') {
+            $script:saves++
+            if ($script:saves -eq $script:failSave) { throw 'Simulated persistence failure.' }
+        }
+        $script:blobs[$BlobName] = $Body
+    }
+    function Invoke-MgGraphRequest {
+        param($Method, $Uri, $Body, $OutputType)
+        if ($Method -eq 'GET') {
+            $script:lookups++
+            if (-not $Uri.StartsWith('/beta/groups?')) { throw 'Unexpected lookup.' }
+            return [pscustomobject]@{ value = $script:groups }
+        }
+        $script:calls.Add([pscustomobject]@{ method=$Method; uri=$Uri; body=$Body })
+        $checkpoint = ($script:blobs[$statePath] | ConvertFrom-Json).retirementInFlight
+        Check ($checkpoint.objectId -eq $objectId -and $checkpoint.approvalToken -ceq $script:token) 'checkpoint before dispatch'
+        if ($script:failure) { throw $script:failure }
+    }
+
+    $solution = [pscustomobject]@{ id='dynamic-department'; objectType='user' }
+    $objectId = '11111111-1111-1111-1111-111111111111'
+    $otherId = '22222222-2222-2222-2222-222222222222'
+    $statePath = 'solutions/dynamic-department.json'
+    function Start-Run([bool]$PlanOnly = $false) {
+        $script:IgaContext = @{
+            planOnly=$PlanOnly; foundation=$script:foundation; executionMode='discovery'
+            report=New-IgaReport -PlanOnly $PlanOnly -Foundation $script:foundation -Solutions @($solution) -ExecutionMode discovery
+        }
+    }
+    function Update-State {
+        Update-IgaAttributeSolutionState -Solution $solution -Candidates @()
+    }
+    function Initialize-Fixture([string]$Action = 'delete') {
+        $script:IgaReconciliationLock = @{ mode='test' }
+        $script:calls = [Collections.Generic.List[object]]::new()
+        $script:failure = ''
+        $script:sleeps = $script:saves = $script:lookups = $script:failSave = 0
+        $script:foundation = [pscustomobject]@{
+            stateContainerName='state'; reportsContainerName='reports'; namePrefix='test'; catalogDisplayName='catalog'
+            retirementGraceDays=14; retirementApprovals=@(); doNotManageTag='[custom-exclusion]'; maxMutationsPerRun=10
+        }
+        $script:groups = @([pscustomobject]@{
+            id=$objectId; displayName='Example'; mailNickname='example'
+            description=New-IgaManagedDescription -BaseDescription 'Example' -SolutionId $solution.id -Value Sales -ObjectType user
+        })
+        $script:state = [pscustomobject]@{
+            solutionId=$solution.id; version=2; entries=@(); retirementHistory=@()
+            lastSuccessfulRunAt=$null; lastExecutionMode=$null
+            staleEntries=@([pscustomobject]@{
+                value='Sales'; memberCount=2; displayName='Example'; mailNickname='example'; objectId=$objectId
+                staleSince='2020-01-01'; firstSeenAt='2019-01-01'; lastSeenAt='2019-12-31'
+            })
+        }
+        $script:blobs = @{ $statePath=($script:state | ConvertTo-Json -Depth 10) }
+        Start-Run $true
+        Update-State
+        $report = $script:IgaContext.report
+        $candidate = $report.lifecycle.pendingApproval[0]
+        Check ($script:calls.Count -eq 0 -and $script:saves -eq 0 -and $script:lookups -eq 0) 'unapproved plan has no writes or nickname lookup'
+        Check ($candidate.objectId -eq $objectId -and $candidate.approvalToken.Length -eq 24) 'plan issued an ID-bound token'
+        $report.status = 'succeeded'
+        $report.completedAt = Get-IgaUtcTimestamp
+        Save-IgaRunReport -Report $report
+        $script:issuedPath = $report.persistedRunPath
+        $script:token = $candidate.approvalToken
+        $request = @{ approvalToken=$script:token; action=$Action } | ConvertTo-Json -Compress
+        $script:foundation.retirementApprovals = @(ConvertFrom-IgaRetirementApprovals "[$request]")
+        Start-Run
+    }
+    function Expect-Rejection([string]$Name) {
+        $failed = $false
+        try { Update-State } catch { $failed = $true }
+        Check $failed "$Name must fail"
+        Check ($script:calls.Count -eq 0 -and $script:IgaContext.report.lifecycle.approvedActions.Count -eq 0) "$Name no approval or dispatch"
+        $saved = $script:blobs[$statePath] | ConvertFrom-Json
+        Check ($saved.retirementHistory.Count -eq $script:state.retirementHistory.Count -and $saved.staleEntries.Count -gt 0) "$Name no false completion"
+    }
+
+    Initialize-Fixture
+    $request = '{"approvalToken":"' + $script:token + '","action":"delete"}'
+    Check (@(ConvertFrom-IgaRetirementApprovals '[]').Count -eq 0) 'empty opt-in default'
+    foreach ($bad in @(
+        $request, "[$request,$request]", "[$request,$($request.Replace('delete','tombstone'))]",
+        "[[$request]]", "[$($request.Replace('"delete"','["delete"]'))]",
+        "[$($request.Replace('"delete"','"tombstone","action":"delete"'))]",
+        "[$($request.Replace('delete','other'))]", '[{}]', '[null]'
+    )) {
+        $rejected = $false
+        try { ConvertFrom-IgaRetirementApprovals $bad | Out-Null } catch { $rejected = $true }
+        Check $rejected 'duplicate, ambiguous or invalid setting'
+    }
+
+    foreach ($action in 'delete','tombstone') {
+        Initialize-Fixture $action
+        Start-Run $true
+        Update-State
+        $plan = $script:IgaContext.report
+        Check ($plan.impact.mutationCount -eq 1 -and $plan.lifecycle.approvedActions.Count -eq 1) "$action plan projects one"
+        Check ($script:calls.Count -eq 0 -and $script:saves -eq 0) "$action plan does not persist completion"
+        Check ($plan.lifecycle.pendingApproval[0].approvalToken -cne $script:token) 'a new report rotates the token'
+        Start-Run
+        Update-State
+        $saved = $script:blobs[$statePath] | ConvertFrom-Json
+        Check ($script:calls.Count -eq 1 -and $script:lookups -eq 2) "$action exactly once"
+        Check ($saved.staleEntries.Count -eq 0 -and $saved.retirementHistory.Count -eq 1 -and
+            $saved.retirementHistory[0].objectId -eq $objectId -and $null -eq $saved.PSObject.Properties['retirementInFlight']) "$action acknowledged"
+        Check ($script:IgaContext.report.lifecycle.pendingApproval.Count -eq 0 -and $script:IgaContext.pendingMutationApprovals -eq 0) "$action gate consumed"
+        $call = $script:calls[0]
+        if ($action -eq 'delete') {
+            Check ($call.method -eq 'DELETE' -and $call.uri -ceq "/v1.0/groups/$objectId") 'exact delete'
+        } else {
+            Check ($call.method -eq 'PATCH' -and $call.uri -ceq "/beta/groups/$objectId" -and $call.body.membershipRuleProcessingState -eq 'Paused') 'exact tombstone'
+        }
+
+        foreach ($failure in '429', '503', 'unknown timeout') {
+            Initialize-Fixture $action
+            $script:failure = $failure
+            $failed = $false
+            try { Update-State } catch { $failed = $true }
+            Check ($failed -and $script:calls.Count -eq 1 -and $script:sleeps -eq 0) "$action $failure one attempt"
+            Check ($script:IgaContext.report.lifecycle.approvedActions.Count -eq 0) "$action $failure no completed action"
+            $script:calls.Clear()
+            Start-Run
+            Expect-Rejection "$action $failure restart"
+        }
+        Initialize-Fixture $action
+        $script:failSave = 2
+        $failed = $false
+        try { Update-State } catch { $failed = $true }
+        Check ($failed -and $script:calls.Count -eq 1) "$action failed final save"
+        $script:calls.Clear()
+        Start-Run
+        Expect-Rejection "$action failed final save restart"
+    }
+
+    foreach ($case in 'absent','duplicate-group','other-id','array-id','other-nickname','unowned','other-value','other-solution',
+        'other-type','duplicate-marker','default-tag','custom-tag','flag','missing-report','missing-bound','duplicate-issued',
+        'altered-report','failed-report','duplicate-report-id','not-pending','wrong-state','changed-value','blocked-report','wrong-token','prior-completion','duplicate-state','impact','lease','checkpoint') {
+        Initialize-Fixture
+        $group = $script:groups[0]
+        $issued = $script:blobs[$script:issuedPath] | ConvertFrom-Json -Depth 100
+        switch ($case) {
+            'absent' { $script:groups = @() }
+            'duplicate-group' { $script:groups += $group }
+            'other-id' { $group.id = $otherId }
+            'array-id' { $group.id = @($objectId) }
+            'other-nickname' { $group.mailNickname = 'other' }
+            'unowned' { $group.description = 'Example' }
+            'other-value' { $group.description = $group.description.Replace('Sales','Finance') }
+            'other-solution' { $group.description = $group.description.Replace('dynamic-department','other') }
+            'other-type' { $group.description = $group.description.Replace('ObjectType=user','ObjectType=device') }
+            'duplicate-marker' { $group.description = "ManagedBy=other`n" + $group.description }
+            'default-tag' { $group.description += "`n[iga:do-not-manage]" }
+            'custom-tag' { $group.description += "`n[CUSTOM-EXCLUSION]" }
+            'flag' { $group | Add-Member igaManagementExcluded $true }
+            'missing-report' { $script:blobs.Remove('latest.json') }
+            'duplicate-issued' { $issued.lifecycle.pendingApproval += $issued.lifecycle.pendingApproval[0] }
+            'altered-report' { $issued.lifecycle.pendingApproval[0].objectId = $otherId }
+            'duplicate-report-id' {
+                $duplicate = $issued.lifecycle.pendingApproval[0].PSObject.Copy()
+                $duplicate.approvalToken = 'b' * 24
+                $issued.lifecycle.pendingApproval += $duplicate
+            }
+            'not-pending' { $issued.lifecycle.pendingApproval[0].pendingApproval = $false }
+            'wrong-state' { $script:state.solutionId = 'other' }
+            'changed-value' { $script:state.staleEntries[0].value = 'Finance' }
+            'blocked-report' { $issued.impact.blocked = $true }
+            'failed-report' { $issued.status = 'failed' }
+            'wrong-token' { $script:foundation.retirementApprovals[0].approvalToken = 'a' * 24 }
+            'prior-completion' { $script:state.retirementHistory = @(@{ approvalToken=$script:token }) }
+            'duplicate-state' { $script:state.staleEntries += $script:state.staleEntries[0] }
+            'impact' { $script:foundation.maxMutationsPerRun=1; $script:IgaContext.report.impact.mutationCount=1 }
+            'lease' { $script:IgaReconciliationLock=$null }
+            'checkpoint' { $script:failSave=1 }
+        }
+        $script:blobs[$statePath] = $script:state | ConvertTo-Json -Depth 10
+        $script:blobs[$script:issuedPath] = $issued | ConvertTo-Json -Depth 100
+        if ($case -eq 'missing-bound') { $script:blobs.Remove($script:issuedPath) }
+        Expect-Rejection $case
+        if ($case -in 'lease','checkpoint') {
+            Check ($script:IgaContext.pendingMutationApprovals -eq 0) "$case no leftover mutation allowance"
+        }
+    }
+
+    foreach ($case in 'missing-id','invalid-id','array-id','zero-id','changed-id','in-grace','no-approval','stored-exclusion','denied','outside-allow-list') {
+        Initialize-Fixture
+        $entry = $script:state.staleEntries[0]
+        switch ($case) {
+            'stored-exclusion' { $entry | Add-Member igaManagementExcluded $true }
+            'denied' { $solution | Add-Member denyList @('SALES') }
+            'outside-allow-list' { $solution | Add-Member allowList @('Finance') }
+            'missing-id' { $entry.PSObject.Properties.Remove('objectId') }
+            'invalid-id' { $entry.objectId = 'plan-other' }
+            'array-id' { $entry.objectId = @($objectId) }
+            'zero-id' { $entry.objectId = [guid]::Empty.ToString() }
+            'changed-id' { $entry.objectId = $otherId }
+            'in-grace' { $entry.staleSince = Get-IgaUtcTimestamp }
+            'no-approval' { $script:foundation.retirementApprovals = @() }
+        }
+        $script:blobs[$statePath] = $script:state | ConvertTo-Json -Depth 10
+        Update-State
+        $saved = $script:blobs[$statePath] | ConvertFrom-Json
+        Check ($script:calls.Count -eq 0 -and $script:lookups -eq 0 -and $saved.staleEntries.Count -eq 1 -and
+            $saved.retirementHistory.Count -eq 0) "$case never dispatches or completes"
+        $solution.PSObject.Properties.Remove('allowList')
+        $solution.PSObject.Properties.Remove('denyList')
+        if ($case -notin 'no-approval','changed-id') {
+            Check (-not $saved.staleEntries[0].approvalToken) "$case no token"
+        }
+    }
+    Initialize-Fixture
+    Update-IgaAttributeSolutionState -Solution $solution -Candidates @($script:state.staleEntries[0])
+    Check ($script:lookups -eq 0 -and $script:calls.Count -eq 0) 'reappearing value is not stale'
+
+    Initialize-Fixture
+    $script:groups[0].description += "`n[iga:do-not-manage]"
+    $excludedGroup = Ensure-IgaGroup -DisplayName Example -MailNickname example -Description Demo -SolutionId $solution.id
+    Check ($excludedGroup.igaManagementExcluded -and $script:calls.Count -eq 0) 'custom exclusion does not replace the built-in tag'
+
+    Initialize-Fixture
+    $oldToken = $script:token
+    $script:foundation.retirementApprovals = @()
+    Start-Run $true
+    Update-State
+    $later = $script:IgaContext.report
+    $later.status = 'succeeded'
+    $later.completedAt = Get-IgaUtcTimestamp
+    Save-IgaRunReport -Report $later
+    $script:foundation.retirementApprovals = @([pscustomobject]@{approvalToken=$oldToken;action='delete'})
+    Start-Run
+    Expect-Rejection 'superseded report token'
+
+    Write-Host "IGA retirement offline tests passed ($script:checks assertions)."
+}

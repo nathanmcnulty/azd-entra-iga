@@ -214,7 +214,13 @@ After a worker crashes, allow the finite lease to expire and rerun; do not break
 
 ## Retirement
 
-Elapsed grace time only creates a candidate. Use the deterministic token from the current report and bind approval to the exact solution, discovered value, object ID, and `tombstone` or `delete` action. A recreated group needs a new approval. Disable post-deploy reconciliation before a controlled final retirement pass.
+Elapsed grace time only creates a candidate. Retirement is off by default. Review the latest successful report and its ID-bound historical copy. Each eligible pending entry has an immutable object ID and a token bound to that report, solution, value and object ID. A new report, including another plan, supersedes the old tokens. Tokens from older versions without a report binding cannot authorize retirement.
+
+Keep `IGA_RETIREMENT_APPROVALS_JSON` at `[]` unless separately authorized. Each approved entry must have exactly one `approvalToken` and one `action`, either `tombstone` or `delete`. Duplicate tokens are invalid even when the actions agree. A plan projects the operation without consuming approval or writing solution state. Disable post-deploy reconciliation before a controlled final retirement pass.
+
+A nickname lookup must return one group matching the stored object ID, nickname and exact ownership markers. A missing group does not prove deletion. Neither a nickname nor a replacement group can supply a missing ID. Both `[iga:do-not-manage]` and the configured exclusion tag prevent retirement. Values outside the solution's allow list or on its deny list are ineligible.
+
+The reconciler records `retirementInFlight` in the existing leased solution state before a retirement write. It submits the write once. A confirmed response and successful state save replace the marker with completion history. An unresolved marker blocks further attribute state updates for that solution, including retirement retries. Preserve the report and state, and have the administrator reconcile the exact object and outcome before recovery. Do not clear the marker or replay the request based on a timeout or nickname lookup.
 
 ## Cleanup
 

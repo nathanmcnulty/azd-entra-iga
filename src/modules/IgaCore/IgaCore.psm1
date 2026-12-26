@@ -908,7 +908,9 @@ function Add-IgaLifecycleEntry {
 
         [string]$ApprovalToken = '',
 
-        [string]$RetirementStatus = 'stale'
+        [string]$RetirementStatus = 'stale',
+
+        [string]$ObjectId = ''
     )
 
     $entry = [pscustomobject]@{
@@ -919,6 +921,7 @@ function Add-IgaLifecycleEntry {
         pendingApproval = $PendingApproval
         approvalToken = $ApprovalToken
         retirementStatus = $RetirementStatus
+        objectId = $ObjectId
     }
 
     $script:IgaContext.report.lifecycle.staleEntries.Add($entry) | Out-Null
@@ -1029,12 +1032,14 @@ function Invoke-IgaGraphRequest {
         [string]$Uri,
 
         [AllowNull()]
-        [object]$Body
+        [object]$Body,
+
+        [switch]$NoRetry
     )
 
     Assert-IgaGraphMutationWasGated -Method $Method -Uri $Uri
     Connect-IgaGraph
-    $maxAttempts = 5
+    $maxAttempts = if ($NoRetry) { 1 } else { 5 }
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         Assert-IgaReconciliationLock -RequireLock:($Method.ToUpperInvariant() -in @('POST', 'PATCH', 'PUT', 'DELETE'))
@@ -1213,7 +1218,7 @@ function Get-IgaFoundationConfig {
         maxMutationsPerTarget = if (-not [string]::IsNullOrWhiteSpace($env:IGA_MAX_MUTATIONS_PER_TARGET)) { [int]$env:IGA_MAX_MUTATIONS_PER_TARGET } else { 25 }
         bridgeIntuneFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_INTUNE_BRIDGE_FAILURE_POLICY)) { $env:IGA_INTUNE_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
         bridgeDefenderFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY)) { $env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
-        retirementApprovals = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_RETIREMENT_APPROVALS_JSON -SettingName 'IGA_RETIREMENT_APPROVALS_JSON')
+        retirementApprovals = @(ConvertFrom-IgaRetirementApprovals -Value $env:IGA_RETIREMENT_APPROVALS_JSON)
         groupOwnerObjectIds = @(Get-IgaStringList -Value $env:IGA_GROUP_OWNER_OBJECT_IDS)
         secureAppBootstrapMemberObjectIds = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS)
         secureAppBootstrapIdentityReferences = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES)
@@ -1237,22 +1242,140 @@ function Get-IgaStableHash {
     ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
 }
 
+function ConvertFrom-IgaRetirementApprovals {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) { return }
+    try {
+        # Reject duplicate keys before PowerShell can discard an earlier action.
+        $options = [System.Text.Json.JsonDocumentOptions]@{ AllowDuplicateProperties = $false }
+        [System.Text.Json.JsonDocument]::Parse($Value, $options).Dispose()
+        $items = ConvertFrom-Json -InputObject $Value -NoEnumerate -ErrorAction Stop
+        if ($items -isnot [array]) { throw 'Expected an array.' }
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($item in $items) {
+            if ($item -isnot [System.Management.Automation.PSCustomObject] -or
+                @($item.PSObject.Properties).Count -ne 2 -or
+                $item.approvalToken -isnot [string] -or $item.approvalToken -cnotmatch '\A[0-9a-f]{24}\z' -or
+                $item.action -isnot [string] -or $item.action -cnotmatch '\A(?:delete|tombstone)\z' -or
+                -not $seen.Add($item.approvalToken)) {
+                throw 'Invalid retirement approval.'
+            }
+        }
+        $items
+    }
+    catch {
+        throw 'IGA_RETIREMENT_APPROVALS_JSON must be an array of unique report tokens with one delete or tombstone action each.'
+    }
+}
+
 function Get-IgaRetirementApprovalToken {
     param(
         [Parameter(Mandatory)][string]$SolutionId,
         [Parameter(Mandatory)][string]$Value,
-        [Parameter(Mandatory)][string]$ObjectId
+        [Parameter(Mandatory)][string]$ObjectId,
+        [Parameter(Mandatory)][string]$ReportId
     )
 
-    (Get-IgaStableHash -Value "$SolutionId|$Value|$ObjectId").Substring(0, 24)
+    (Get-IgaStableHash -Value "$ReportId|$SolutionId|$Value|$ObjectId").Substring(0, 24)
 }
 
-function Get-IgaRetirementApproval {
-    param([Parameter(Mandatory)][string]$ApprovalToken)
+function Get-IgaRetirementApprovals {
+    # The existing reader follows latest.json to its ID-bound, create-only run.
+    # Never accept a token calculated from this run or solution state alone.
+    $approved = @{}
+    $requests = $script:IgaContext.foundation.retirementApprovals
+    if ($requests.Count -eq 0) { return $approved }
+    if ($script:IgaContext.Contains('retirementApprovalsById')) { return $script:IgaContext.retirementApprovalsById }
+    $report = Get-IgaLatestRunReport
+    if ($null -eq $report -or $report.reportId -isnot [string] -or
+        $report.status -isnot [string] -or $report.status -cne 'succeeded' -or
+        $report.impact.blocked -isnot [bool] -or $report.impact.blocked -or
+        $report.lifecycle.pendingApproval -isnot [array]) {
+        throw 'Retirement requires a successful, bound report with pending candidates.'
+    }
+    foreach ($request in $requests) {
+        if ($request.approvalToken -isnot [string] -or $request.action -isnot [string] -or
+            $request.action -cnotmatch '\A(?:delete|tombstone)\z') {
+            throw 'Invalid retirement approval.'
+        }
+        $matches = @($report.lifecycle.pendingApproval | Where-Object {
+            $_.approvalToken -ceq $request.approvalToken
+        })
+        if ($matches.Count -ne 1) { throw 'Retirement approval must match exactly one reported candidate.' }
+        $entry = $matches[0]
+        if ($entry -isnot [System.Management.Automation.PSCustomObject] -or
+            $entry.pendingApproval -isnot [bool] -or -not $entry.pendingApproval -or
+            $entry.retirementStatus -cne 'pending-approval' -or
+            @($report.lifecycle.pendingApproval | Where-Object { $_.objectId -eq $entry.objectId }).Count -ne 1 -or
+            $entry.approvalToken -isnot [string] -or $entry.objectId -isnot [string] -or
+            $entry.value -isnot [string] -or $entry.solutionId -isnot [string] -or
+            $entry.approvalToken -cne (Get-IgaRetirementApprovalToken -SolutionId $entry.solutionId -Value $entry.value -ObjectId $entry.objectId -ReportId $report.reportId) -or
+            $approved.ContainsKey($entry.objectId)) {
+            throw 'Retirement approval has an invalid or duplicate report binding.'
+        }
+        $approved[$entry.objectId] = [pscustomobject]@{
+            candidate = $entry
+            action = $request.action
+        }
+    }
+    $script:IgaContext.retirementApprovalsById = $approved
+    $approved
+}
 
-    @($script:IgaContext.foundation.retirementApprovals | Where-Object {
-        [string]$_.approvalToken -eq $ApprovalToken -and @('tombstone', 'delete') -contains [string]$_.action
-    }) | Select-Object -First 1
+function Test-IgaManagementExclusion {
+    param([object]$Group)
+
+    if (Get-IgaOptionalObjectPropertyValue -InputObject $Group -PropertyName 'igaManagementExcluded') { return $true }
+    foreach ($tag in @('[iga:do-not-manage]', $script:IgaContext.foundation.doNotManageTag)) {
+        if (-not [string]::IsNullOrWhiteSpace($tag) -and $Group.description -is [string] -and
+            $Group.description.Contains($tag, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-IgaRetirementValueAllowed {
+    param([object]$Solution, [string]$Value)
+
+    # A policy change can suppress a still-present value during discovery.
+    $allow = @(ConvertTo-IgaStringArray (Get-IgaOptionalObjectPropertyValue $Solution 'allowList') |
+        ForEach-Object { Normalize-IgaAttributeValue $_ })
+    $deny = @(ConvertTo-IgaStringArray (Get-IgaOptionalObjectPropertyValue $Solution 'denyList') |
+        ForEach-Object { Normalize-IgaAttributeValue $_ })
+    $normalized = Normalize-IgaAttributeValue $Value
+    $normalized -and $normalized -notin $deny -and ($allow.Count -eq 0 -or $normalized -in $allow)
+}
+
+function Test-IgaRetirementTarget {
+    param([object]$Group, [object]$Solution, [object]$Entry)
+
+    if ($null -eq $Group -or $Group.id -isnot [string] -or
+        -not [string]::Equals($Group.id, $Entry.objectId, [StringComparison]::OrdinalIgnoreCase) -or
+        $Group.mailNickname -isnot [string] -or
+        -not [string]::Equals($Group.mailNickname, $Entry.mailNickname, [StringComparison]::OrdinalIgnoreCase) -or
+        $Group.description -isnot [string] -or
+        (Test-IgaManagementExclusion -Group $Group)) {
+        return $false
+    }
+    # The general metadata reader uses last-key-wins. Destructive actions
+    # require a single unambiguous copy of every marker emitted at creation.
+    $expected = @{
+        ManagedBy = 'azd-entra-iga'
+        ManagedVersion = '1'
+        SolutionId = $Solution.id
+        ObjectType = Get-IgaAttributeSolutionObjectType -Solution $Solution
+        Value = $Entry.value
+    }
+    $lines = $Group.description -split "`r?`n"
+    foreach ($key in $expected.Keys) {
+        $markers = @($lines | Where-Object { $_.StartsWith("$key=", [StringComparison]::OrdinalIgnoreCase) })
+        if ($markers.Count -ne 1 -or -not $markers[0].Equals("$key=$($expected[$key])", [StringComparison]::Ordinal)) {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Get-IgaSelectedSolutions {
@@ -1713,11 +1836,16 @@ function Get-IgaPlaceholderId {
 function Get-IgaGroupByMailNickname {
     param(
         [Parameter(Mandatory)]
-        [string]$MailNickname
+        [string]$MailNickname,
+
+        [switch]$RequireUnique
     )
 
     $escapedMailNickname = ConvertTo-IgaODataLiteral -Value $MailNickname
     $groups = Get-IgaGraphCollection -Uri "/beta/groups?`$filter=mailNickname eq '$escapedMailNickname'&`$select=id,displayName,mailNickname,description,groupTypes,membershipRule,membershipRuleProcessingState"
+    if ($RequireUnique -and @($groups).Count -ne 1) {
+        throw 'Retirement requires exactly one group match.'
+    }
     $groups | Select-Object -First 1
 }
 
@@ -1892,8 +2020,8 @@ function Ensure-IgaGroup {
     )
 
     $existingGroup = Get-IgaGroupByMailNickname -MailNickname $MailNickname
-    if ($null -ne $existingGroup -and -not [string]::IsNullOrWhiteSpace($script:IgaContext.foundation.doNotManageTag) -and -not [string]::IsNullOrWhiteSpace($existingGroup.description) -and $existingGroup.description.Contains($script:IgaContext.foundation.doNotManageTag)) {
-        Add-IgaOperation -Action 'skip-group-management' -Target $DisplayName -Details "Existing group contains exclusion tag $($script:IgaContext.foundation.doNotManageTag)."
+    if ($null -ne $existingGroup -and (Test-IgaManagementExclusion -Group $existingGroup)) {
+        Add-IgaOperation -Action 'skip-group-management' -Target $DisplayName -Details 'Existing group is excluded from management.'
         $existingGroup | Add-Member -NotePropertyName igaManagementExcluded -NotePropertyValue $true -Force
         return $existingGroup
     }
@@ -2496,10 +2624,21 @@ function Update-IgaAttributeSolutionState {
     $now = Get-IgaUtcTimestamp
     $retirementGraceDays = [int]$script:IgaContext.foundation.retirementGraceDays
 
+    if ($null -ne $state.PSObject.Properties['retirementInFlight']) {
+        throw 'A prior retirement outcome is unresolved. Review the exact target and solution state before continuing.'
+    }
+    $approvals = $null
     $priorEntries = @($state.entries) + @($state.staleEntries)
     $priorByValue = @{}
+    $priorById = @{}
     foreach ($entry in $priorEntries) {
+        if ($priorByValue.ContainsKey([string]$entry.value)) { throw 'Duplicate solution state value.' }
         $priorByValue[[string]$entry.value] = $entry
+        $id = (Get-IgaObjectPropertyEntry -InputObject $entry -PropertyName 'objectId').value
+        if ($id -is [string] -and $id) {
+            if ($priorById.ContainsKey($id)) { throw 'Duplicate managed object ID in solution state.' }
+            $priorById[$id] = $entry.value
+        }
     }
 
     $activeEntries = New-Object System.Collections.Generic.List[object]
@@ -2507,6 +2646,11 @@ function Update-IgaAttributeSolutionState {
     $currentValues = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
 
     foreach ($candidate in $Candidates) {
+        $candidateId = (Get-IgaObjectPropertyEntry -InputObject $candidate -PropertyName 'objectId').value
+        if ($candidateId -is [string] -and $candidateId -and $priorById.ContainsKey($candidateId) -and
+            $priorById[$candidateId] -ne $candidate.value) {
+            throw 'An active group cannot be retired under another value.'
+        }
         [void]$currentValues.Add([string]$candidate.value)
         $priorEntry = $priorByValue[[string]$candidate.value]
         $activeEntries.Add([pscustomobject]@{
@@ -2514,7 +2658,7 @@ function Update-IgaAttributeSolutionState {
             memberCount = $candidate.memberCount
             displayName = $candidate.displayName
             mailNickname = $candidate.mailNickname
-            objectId = Get-IgaOptionalObjectPropertyValue -InputObject $candidate -PropertyName 'objectId'
+            objectId = $candidateId
             firstSeenAt = if ($null -ne $priorEntry) { $priorEntry.firstSeenAt } else { $now }
             lastSeenAt = $now
             staleSince = $null
@@ -2543,17 +2687,29 @@ function Update-IgaAttributeSolutionState {
             $pendingApproval = $false
         }
 
-        $group = $null
-        $objectId = [string](Get-IgaOptionalObjectPropertyValue -InputObject $priorEntry -PropertyName 'objectId')
-        if ($pendingApproval -and [string]::IsNullOrWhiteSpace($objectId)) {
-            $group = Get-IgaGroupByMailNickname -MailNickname ([string]$priorEntry.mailNickname)
-            if ($null -ne $group -and (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id)) {
-                $objectId = [string]$group.id
+        # A nickname is mutable. Never promote a nickname lookup to an ID,
+        # including for legacy entries with no saved managed object ID.
+        $savedId = (Get-IgaObjectPropertyEntry -InputObject $priorEntry -PropertyName 'objectId').value
+        $parsedId = [guid]::Empty
+        $objectId = ''
+        if ($savedId -is [string] -and $savedId.Length -eq 36 -and
+            [guid]::TryParseExact($savedId, 'D', [ref]$parsedId) -and $parsedId -ne [guid]::Empty -and
+            -not (Get-IgaOptionalObjectPropertyValue -InputObject $priorEntry -PropertyName 'igaManagementExcluded')) {
+            $objectId = $savedId
+        }
+        $approvalToken = ''
+        $approval = $null
+        $retirementStatus = 'stale'
+        if ($pendingApproval) {
+            $retirementStatus = 'ownership-unverified'
+            if ($objectId -and $priorEntry.value -is [string] -and $priorEntry.mailNickname -is [string] -and
+                (Test-IgaRetirementValueAllowed -Solution $Solution -Value $priorEntry.value)) {
+                if ($null -eq $approvals) { $approvals = Get-IgaRetirementApprovals }
+                $approval = $approvals[$objectId]
+                $approvalToken = Get-IgaRetirementApprovalToken -SolutionId $Solution.id -Value $priorEntry.value -ObjectId $objectId -ReportId $script:IgaContext.report.reportId
+                $retirementStatus = 'pending-approval'
             }
         }
-        $approvalToken = if ($pendingApproval -and -not [string]::IsNullOrWhiteSpace($objectId)) { Get-IgaRetirementApprovalToken -SolutionId $Solution.id -Value ([string]$priorEntry.value) -ObjectId $objectId } else { '' }
-        $approval = if (-not [string]::IsNullOrWhiteSpace($approvalToken)) { Get-IgaRetirementApproval -ApprovalToken $approvalToken } else { $null }
-        $retirementStatus = if ($null -ne $approval) { "approved-$($approval.action)" } elseif ($pendingApproval -and [string]::IsNullOrWhiteSpace($approvalToken)) { 'ownership-unverified' } elseif ($pendingApproval) { 'pending-approval' } else { 'stale' }
         $staleEntry = [pscustomobject]@{
             value = $priorEntry.value
             memberCount = $priorEntry.memberCount
@@ -2568,47 +2724,67 @@ function Update-IgaAttributeSolutionState {
             retirementStatus = $retirementStatus
         }
 
-        $staleEntries.Add($staleEntry) | Out-Null
-        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval -ApprovalToken $approvalToken -RetirementStatus $retirementStatus
-
         if ($null -ne $approval) {
-            if ($null -eq $group) { $group = Get-IgaGroupByMailNickname -MailNickname $staleEntry.mailNickname }
-            $action = [string]$approval.action
-            if ($null -eq $group -and $action -ne 'delete') {
-                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            $issued = $approval.candidate
+            if ($state.solutionId -isnot [string] -or -not $state.solutionId.Equals($Solution.id, [StringComparison]::Ordinal) -or
+                -not $issued.solutionId.Equals($Solution.id, [StringComparison]::Ordinal) -or
+                -not $issued.value.Equals($staleEntry.value, [StringComparison]::Ordinal) -or
+                -not $issued.objectId.Equals($objectId, [StringComparison]::OrdinalIgnoreCase) -or
+                @($state.retirementHistory | Where-Object { $_.approvalToken -eq $issued.approvalToken }).Count -gt 0) {
+                throw 'Retirement approval does not match the current stale entry or has already been consumed.'
             }
-            if ($null -ne $group -and ([string]$group.id -ne $objectId -or -not (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id))) {
-                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            $group = Get-IgaGroupByMailNickname -MailNickname $staleEntry.mailNickname -RequireUnique
+            if (-not (Test-IgaRetirementTarget -Group $group -Solution $Solution -Entry $staleEntry)) {
+                throw 'Retirement requires one matching, owned, non-excluded group.'
             }
 
-            $script:IgaContext.report.lifecycle.approvedActions.Add([pscustomobject]@{
+            $action = $approval.action
+            $decision = [pscustomobject]@{
                 solutionId = $Solution.id
                 value = $staleEntry.value
-                approvalToken = $approvalToken
+                objectId = $objectId
+                approvalToken = $issued.approvalToken
                 action = $action
-            }) | Out-Null
-            if ($action -eq 'delete') {
-                $targetName = if ($null -ne $group) { [string]$group.displayName } else { [string]$staleEntry.displayName }
-                Add-IgaOperation -Action 'delete-retired-group' -Target $targetName -Details $approvalToken
-                if (-not (Test-IgaPlanOnly) -and $null -ne $group) { Invoke-IgaGraphRequest -Method DELETE -Uri "/v1.0/groups/$($group.id)" | Out-Null }
             }
-            else {
-                Add-IgaOperation -Action 'tombstone-retired-group' -Target $group.displayName -Details $approvalToken
-                if (-not (Test-IgaPlanOnly)) {
-                    Invoke-IgaGraphRequest -Method PATCH -Uri "/beta/groups/$($group.id)" -Body @{
-                        membershipRuleProcessingState = 'Paused'
-                        description = New-IgaManagedDescription -BaseDescription "Tombstoned retired group: $($staleEntry.value)" -SolutionId $Solution.id -Value $staleEntry.value -ObjectType 'group'
-                    } | Out-Null
+            $beforeGate = [int](Get-IgaOptionalObjectPropertyValue -InputObject $script:IgaContext -PropertyName 'pendingMutationApprovals')
+            Add-IgaOperation -Action "$action-retired-group" -Target $group.displayName -Details $issued.approvalToken
+            if (-not (Test-IgaPlanOnly)) {
+                # Checkpoint on the existing leased solution blob before dispatch.
+                # A timeout, crash or failed final save must leave a durable hold.
+                try {
+                    $state | Add-Member -NotePropertyName retirementInFlight -NotePropertyValue $decision
+                    Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$($Solution.id).json" -Value $state -ErrorAction Stop
+                    if ($action -ceq 'delete') {
+                        Invoke-IgaGraphRequest -Method DELETE -Uri "/v1.0/groups/$objectId" -NoRetry -ErrorAction Stop | Out-Null
+                    }
+                    else {
+                        Invoke-IgaGraphRequest -Method PATCH -Uri "/beta/groups/$objectId" -NoRetry -ErrorAction Stop -Body @{
+                            membershipRuleProcessingState = 'Paused'
+                            description = New-IgaManagedDescription -BaseDescription "Tombstoned retired group: $($staleEntry.value)" -SolutionId $Solution.id -Value $staleEntry.value -ObjectType 'group'
+                        } | Out-Null
+                    }
                 }
+                catch {
+                    # Do not leave an unused mutation allowance on checkpoint failure.
+                    $script:IgaContext.pendingMutationApprovals = $beforeGate
+                    if ($_.Exception.Data['IgaLeaseLost']) { throw }
+                    throw 'Retirement was not confirmed. Review the stored intent and exact object before further action.'
+                }
+                $state.PSObject.Properties.Remove('retirementInFlight')
+                $state.retirementHistory = @($state.retirementHistory) + @([pscustomobject]@{
+                    approvalToken = $issued.approvalToken
+                    objectId = $objectId
+                    action = $action
+                    value = $staleEntry.value
+                    completedAt = Get-IgaUtcTimestamp
+                })
             }
-            $state.retirementHistory = @($state.retirementHistory) + @([pscustomobject]@{
-                approvalToken = $approvalToken
-                action = $action
-                value = $staleEntry.value
-                completedAt = $now
-            })
-            [void]$staleEntries.Remove($staleEntry)
+            $script:IgaContext.report.lifecycle.approvedActions.Add($decision) | Out-Null
+            if (-not (Test-IgaPlanOnly)) { continue }
         }
+
+        $staleEntries.Add($staleEntry) | Out-Null
+        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval -ApprovalToken $approvalToken -RetirementStatus $retirementStatus -ObjectId $objectId
     }
 
     $state.entries = $activeEntries.ToArray()
@@ -2821,16 +2997,17 @@ function Invoke-IgaAttributeGroupSolution {
         $membershipRule = "($ruleObject.$ruleProperty -eq `"$escapedAttributeValue`")"
 
         $group = Ensure-IgaGroup -DisplayName $displayName -MailNickname $mailNickname -Description $description -DynamicMembership:$true -MembershipRule $membershipRule -SolutionId $Solution.id -ManagedValue $attributeValue -ManagedObjectType $objectType
+        $excludedProperty = $group.PSObject.Properties['igaManagementExcluded']
+        $excluded = $null -ne $excludedProperty -and [bool]$excludedProperty.Value
         $managedEntries.Add([pscustomobject]@{
             value = $attributeValue
             memberCount = $candidate.memberCount
             displayName = $displayName
             mailNickname = $mailNickname
-            objectId = $group.id
+            objectId = if (-not $excluded -and $group.id -is [string]) { $group.id }
         }) | Out-Null
 
-        $excludedProperty = $group.PSObject.Properties['igaManagementExcluded']
-        if ($null -ne $excludedProperty -and [bool]$excludedProperty.Value) {
+        if ($excluded) {
             continue
         }
 

@@ -379,11 +379,11 @@ Assert-IgaThrows 'Future state version rejected' {
 } '*unsupported version 99*'
 
 $module = Import-IgaTestModule
-$approvalToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
-$approvalTokenAgain = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+$approvalToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+$approvalTokenAgain = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
 Assert-IgaEqual 'Retirement approval token is deterministic' $approvalToken $approvalTokenAgain
 Assert-IgaEqual 'Retirement approval token length' $approvalToken.Length 24
-$differentObjectToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '22222222-2222-2222-2222-222222222222' }
+$differentObjectToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '22222222-2222-2222-2222-222222222222' }
 Assert-IgaTrue 'Retirement approval token binds immutable object ID' ($approvalToken -ne $differentObjectToken)
 
 $module = Import-IgaTestModule
@@ -470,4 +470,14 @@ if ($script:failures.Count -gt 0) {
     exit 1
 }
 
+$retirementSuite = Join-Path $PSScriptRoot 'IgaRetirement.Tests.ps1'
+if (-not (Test-Path -LiteralPath $retirementSuite -PathType Leaf)) { throw 'Required retirement suite is missing.' }
+# Keep synthetic module replacements out of the core test process.
+$retirementOutput = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $retirementSuite
+$retirementExit = $LASTEXITCODE
+if ($retirementExit -ne 0) { throw "Retirement suite failed with exit code $retirementExit." }
+if (-not ($retirementOutput -cmatch '^IGA retirement offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Retirement suite did not confirm a completed run.'
+}
+$retirementOutput
 Write-Host "IgaCore offline tests passed ($script:testCount assertions)."
