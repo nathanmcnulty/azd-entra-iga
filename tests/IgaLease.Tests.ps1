@@ -7,7 +7,10 @@ $module = Import-Module $corePath -Force -PassThru
     $script:IgaReconciliationLock = @{ mode = 'blob'; renewal = @{ state = $state; handle = @{ IsCompleted = $false } } }
     $script:graphCalls = 0
     $script:storageCalls = 0
+    # Exercise lease health independently of the storage binding suite.
+    Set-Item Function:Get-IgaStorageBinding { @{ mode='blob' } }
     Set-Item Function:Connect-IgaGraph { }
+    Set-Item Function:Get-MgRequestContext { [pscustomobject]@{ MaxRetry=0 } }
     Set-Item Function:Invoke-MgGraphRequest { $script:graphCalls++; throw 'Unexpected Graph request' }
     Set-Item Function:Invoke-IgaStorageRequest { $script:storageCalls++ }
     foreach ($action in @(

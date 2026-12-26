@@ -57,7 +57,7 @@ The state records discovered values, stale values, bridge assignments, retiremen
 
 Every report includes a projected mutation impact summary by action and target. Non-plan runs stop before the Graph request that would exceed `IGA_MAX_MUTATIONS_PER_RUN` or `IGA_MAX_MUTATIONS_PER_TARGET`; review a plan-only report before explicitly increasing either threshold.
 
-Retirement is never triggered by elapsed time alone. After the grace period, the durable report emits a deterministic `approvalToken`. Copy that token into `IGA_RETIREMENT_APPROVALS_JSON` with action `tombstone` to pause the dynamic rule or `delete` to remove the exact automation-owned group. Approvals do not adopt unmanaged objects, and the reconciler never removes the Azure resource-group deletion lock.
+Retirement is never triggered by elapsed time alone. After the grace period, eligible candidates receive an `approvalToken` bound to the immutable report ID, solution, value and stored object ID. Only the latest successful bound report can support a [retirement decision](operations.md#retirement). The existing solution blob records intent before the single write attempt. Approvals do not adopt unmanaged objects, and the reconciler never removes the Azure resource-group deletion lock.
 
 ## Deployment lifecycle
 

@@ -11,7 +11,28 @@ services:
     language: js
     remoteBuild: false
     host: function
+    hooks:
+      prepackage:
+        shell: pwsh
+        run: ../scripts/Test-IgaFlexPackage.ps1
+      postpackage:
+        shell: pwsh
+        run: ../scripts/Test-IgaFlexPackage.ps1
 hooks:
+  preprovision:
+    windows:
+      shell: pwsh
+      run: .\scripts\preprovision.ps1
+    posix:
+      shell: sh
+      run: ./scripts/preprovision.sh
+  predeploy:
+    windows:
+      shell: pwsh
+      run: .\scripts\predeploy.ps1
+    posix:
+      shell: sh
+      run: ./scripts/predeploy.sh
   postprovision:
     windows:
       shell: pwsh

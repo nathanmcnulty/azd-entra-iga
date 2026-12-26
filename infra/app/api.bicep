@@ -16,6 +16,8 @@ param allowedPrincipalIds array
 
 var applicationInsightsIdentity = 'ClientId=${identityClientId};Authorization=AAD'
 var baseAppSettings = {
+  IGA_PERSISTENCE_MODE: 'blob'
+  IGA_BLOB_SERVICE_URI: storage.properties.primaryEndpoints.blob
   AzureWebJobsStorage__credential: 'managedidentity'
   AzureWebJobsStorage__clientId: identityClientId
   AzureWebJobsStorage__blobServiceUri: storage.properties.primaryEndpoints.blob
@@ -83,6 +85,9 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' existing = {
 resource authSettings 'Microsoft.Web/sites/config@2022-09-01' = {
   parent: functionApp
   name: 'authsettingsV2'
+  dependsOn: [
+    site
+  ]
   properties: {
     platform: {
       enabled: true

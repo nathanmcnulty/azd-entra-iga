@@ -21,7 +21,7 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_MAX_MUTATIONS_PER_TARGET` | Blocks a non-plan run before projected mutations against one target exceed this value; `0` disables the limit | `25` |
 | `IGA_INTUNE_BRIDGE_FAILURE_POLICY` | Intune source failure behavior: `warn`, `skip`, or `fail` | `warn` |
 | `IGA_DEFENDER_BRIDGE_FAILURE_POLICY` | Defender source failure behavior: `warn`, `skip`, or `fail` | `warn` |
-| `IGA_RETIREMENT_APPROVALS_JSON` | Explicit retirement approvals containing a report-issued `approvalToken` and `tombstone` or `delete` action | `[]` |
+| `IGA_RETIREMENT_APPROVALS_JSON` | Array of unique `approvalToken` and `action` pairs from the [current report](operations.md#retirement). Actions are `tombstone` or `delete` | `[]` |
 | `IGA_GROUP_OWNER_OBJECT_IDS` | Comma-separated owner object IDs applied to managed groups | empty |
 | `IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS` | Legacy comma-separated Entra user object IDs added to each secure-app allow-group | empty |
 | `IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES` | Comma-separated Entra user object IDs or UPNs added to each secure-app allow-group | empty |
@@ -30,7 +30,7 @@ Tenants opt into capabilities with **stable string IDs**, not numeric arrays.
 | `IGA_EMERGENCY_BOOTSTRAP_IDENTITY_REFERENCES` | Explicit enabled member-user object IDs or UPNs added to the emergency group | empty |
 | `IGA_ACCESS_PACKAGE_POLICY_CONFIG_JSON` | Explicit access-package policy instances keyed by solution and template | `[]` |
 | `IGA_PIM_GROUP_CONFIG_JSON` | Explicit opt-in PIM for Groups settings keyed by secure-app solution | `[]` |
-| `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation | `[iga:do-not-manage]` |
+| `IGA_DO_NOT_MANAGE_TAG` | Description marker that excludes an existing group from automation. The built-in marker always applies | `[iga:do-not-manage]` |
 | `IGA_AUTO_GRANT_GRAPH_PERMISSIONS` | When `true`, the post-provision hook attempts to grant Graph app roles to the managed identity | `false` |
 | `IGA_RUN_POSTDEPLOY_RECONCILE` | When `true`, the post-deploy hook invokes the HTTP reconcile function after code deployment | `true` |
 | `IGA_STAGED_PILOT_MODE` | When `true`, disables both Function timers and Logic Apps, skips automatic Graph grants and post-deploy reconciliation, and allows only plan-only HTTP requests | `false` |

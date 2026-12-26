@@ -39,10 +39,12 @@ try {
     Import-Module $httpModulePath -Force
 
     try {
-        $payload = ConvertFrom-IgaRequestBody -Body $Request.Body
-        if ($null -eq $payload -and $Request.PSObject.Properties.Name -contains 'RawBody') {
+        $payload = $null
+        # The worker's parsed body can lose duplicate field names.
+        if ($Request.PSObject.Properties.Name -contains 'RawBody') {
             $payload = ConvertFrom-IgaRequestBody -Body $Request.RawBody
         }
+        if ($null -eq $payload) { $payload = ConvertFrom-IgaRequestBody -Body $Request.Body }
     }
     catch {
         if ($_.Exception -isnot [System.FormatException] -or $_.Exception.Message -cne 'invalid_request_body') { throw }
@@ -59,10 +61,11 @@ try {
     $executionMode = 'reconcile'
     $operatorSummary = $false
     $notificationContract = $false
+    $runtimeValidationOnly = $false
 
     if ($null -ne $payload) {
         $requestFields = @{}
-        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract', 'solutionIds', 'executionMode')) {
+        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract', 'solutionIds', 'executionMode', 'runtimeValidationOnly')) {
             $requestFields[$fieldName] = Get-IgaRequestField -Payload $payload -Name $fieldName
             if ($requestFields[$fieldName].ambiguous) {
                 Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
@@ -75,7 +78,7 @@ try {
         }
 
         $booleanValues = @{}
-        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract')) {
+        foreach ($fieldName in @('planOnly', 'operatorSummary', 'notificationContract', 'runtimeValidationOnly')) {
             if (-not $requestFields[$fieldName].present) { continue }
             $fieldValue = $requestFields[$fieldName].value
             if ($fieldValue -isnot [bool]) {
@@ -91,9 +94,26 @@ try {
         if ($booleanValues.ContainsKey('planOnly')) { $planOnly = $booleanValues.planOnly }
         if ($booleanValues.ContainsKey('operatorSummary')) { $operatorSummary = $booleanValues.operatorSummary }
         if ($booleanValues.ContainsKey('notificationContract')) { $notificationContract = $booleanValues.notificationContract }
+        if ($booleanValues.ContainsKey('runtimeValidationOnly')) { $runtimeValidationOnly = $booleanValues.runtimeValidationOnly }
 
-        if ($requestFields.solutionIds.present -and $null -ne $requestFields.solutionIds.value) {
-            $solutionIds = @($requestFields.solutionIds.value)
+        if ($requestFields.solutionIds.present) {
+            $selector = $requestFields.solutionIds.value
+            $invalidSelector = $selector -isnot [array] -and $selector -isnot [string]
+            foreach ($id in @($selector)) {
+                if ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id)) {
+                    $invalidSelector = $true
+                    break
+                }
+            }
+            if ($invalidSelector) {
+                Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Body = '{"error":"invalid_solution_ids"}'
+                })
+                return
+            }
+            $solutionIds = @($selector)
         }
 
         if ($requestFields.executionMode.present) {
@@ -108,6 +128,32 @@ try {
             }
             $executionMode = $executionModeValue
         }
+    }
+
+    if ($runtimeValidationOnly) {
+        if ($env:IGA_STAGED_PILOT_MODE -ne 'true') {
+            Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Conflict
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Body = '{"error":"runtime_validation_requires_staged_pilot"}'
+            })
+            return
+        }
+        if (@($requestFields.Keys | Where-Object { $_ -ne 'runtimeValidationOnly' -and $requestFields[$_].present }).Count -gt 0) {
+            Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Body = '{"error":"runtime_validation_requires_exclusive_request"}'
+            })
+            return
+        }
+        $body = Get-IgaRuntimeStatus | ConvertTo-Json -Depth 5
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::OK
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = $body
+        })
+        return
     }
 
     if ($notificationContract) {
@@ -149,7 +195,18 @@ try {
         return
     }
 
-    $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
+    try {
+        $report = Invoke-IgaReconciliation -PlanOnly:$planOnly -RequestedSolutionIds $solutionIds -ExecutionMode $executionMode
+    }
+    catch [System.ArgumentException] {
+        if ($_.Exception.ParamName -cne 'RequestedSolutionIds') { throw }
+        Push-OutputBinding -Name Response -Value ([HttpResponseContext]@{
+            StatusCode = [HttpStatusCode]::BadRequest
+            Headers = @{ 'Content-Type' = 'application/json' }
+            Body = '{"error":"solution_ids_not_enabled"}'
+        })
+        return
+    }
     if ($operatorSummary) {
         $operatorModulePath = Join-Path (Join-Path $moduleRoot 'IgaOperatorSummary') 'IgaOperatorSummary.psm1'
         Import-Module $operatorModulePath -Force

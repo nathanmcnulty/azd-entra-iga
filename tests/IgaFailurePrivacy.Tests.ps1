@@ -68,6 +68,7 @@ try {
         param($PrivateValue)
         Set-Item Function:Get-IgaFoundationConfig { [pscustomobject]@{ namePrefix='x'; catalogDisplayName='c' } }
         Set-Item Function:Get-IgaSelectedSolutions { @([pscustomobject]@{ id='bad'; kind='attribute-group' }) }
+        Set-Item Function:Get-IgaSolutionState { }
         Set-Item Function:Enter-IgaReconciliationLock { [pscustomobject]@{ mode='test' } }
         Set-Item Function:Exit-IgaReconciliationLock { param($Lock) $global:igaPrivacyReleased = $true }
         Set-Item Function:Assert-IgaReconciliationLock { }

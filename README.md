@@ -72,13 +72,7 @@ See [configuration](docs/configuration.md) and [solutions](docs/solutions.md) be
 ## Verify the deployment
 
 1. Inspect `azd env get-values` and confirm the tenant, subscription, Function name, managed identity, selected profiles, and reconcile behavior.
-2. If the required Graph permissions are not already consented and assigned, have a **Global Administrator or Privileged Role Administrator** complete that setup when auto-grant was not approved:
-
-   ```powershell
-   $principalId = azd env get-value AZURE_FUNCTION_MANAGED_IDENTITY_PRINCIPAL_ID
-   pwsh .\scripts\grant-graph-permissions.ps1 -ManagedIdentityPrincipalId $principalId
-   ```
-
+2. Follow the [staged plan-only procedure](docs/operations.md#staged-plan-only-deployment). If assignments are needed, have a **Global Administrator or Privileged Role Administrator** review the roles resolved from the deployed selection and use the documented grant command with the exact Function, identity and operator IDs.
 3. Run a plan-only reconciliation and inspect `iga-reports/latest.json`, the timestamped report, projected mutations, warnings, and unresolved identities.
 4. Approve a non-plan reconciliation only after the plan matches the intended tenant scope.
 5. Confirm the managed objects carry the expected ownership markers and that Application Insights health traces contain no identifiers, payloads, or secrets.

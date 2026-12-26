@@ -1,11 +1,18 @@
 Set-StrictMode -Version Latest
 
 $script:IgaContext = $null
-$script:GraphConnected = $false
+# All worker runspaces share the SDK session. Serialize imports, connection and dispatch.
+$script:IgaGraphGate = [string]::Intern('IgaCore.Graph.Session')
+$script:IgaGraphSession = $null
+$script:IgaGraphInvalid = $false
+$script:IgaStorageBinding = $null
+$script:IgaStorageInvalid = $false
+$script:IgaStorageHealth = $null
 $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
 $script:IgaReconciliationLock = $null
 . (Join-Path $PSScriptRoot 'IgaLease.ps1')
+. (Join-Path $PSScriptRoot 'IgaPermissions.ps1')
 
 function Read-IgaJsonFile {
     param(
@@ -381,12 +388,88 @@ function Get-IgaOptionalObjectPropertyValue {
     $entry.value
 }
 
-function Get-IgaPersistenceMode {
-    if (-not [string]::IsNullOrWhiteSpace($env:AzureWebJobsStorage__blobServiceUri)) {
-        return 'blob'
+function Get-IgaStorageSettings {
+    # Local fixtures have no deployment settings. A partial deployment must never
+    # select a local directory, including when its Blob setting disappears.
+    if (-not $env:IGA_PERSISTENCE_MODE -and -not $env:WEBSITE_INSTANCE_ID -and
+        -not $env:WEBSITE_SITE_NAME -and -not $env:IDENTITY_ENDPOINT -and -not $env:IDENTITY_HEADER -and
+        -not $env:AzureWebJobsStorage__blobServiceUri -and -not $env:AzureWebJobsStorage__clientId -and
+        -not $env:AzureWebJobsStorage__credential -and -not $env:IGA_BLOB_SERVICE_URI -and
+        -not $env:IGA_MANAGED_IDENTITY_CLIENT_ID -and -not $env:IGA_MANAGED_IDENTITY_PRINCIPAL_ID -and
+        -not $env:IGA_MANAGED_IDENTITY_TENANT_ID) {
+        return @{ mode='filesystem'; root=[IO.Path]::GetTempPath() }
     }
 
-    'filesystem'
+    $identity = Get-IgaWorkerIdentity
+    $endpoint = $env:IDENTITY_ENDPOINT
+    $blob = $env:AzureWebJobsStorage__blobServiceUri
+    $state = $env:IGA_STATE_CONTAINER_NAME
+    $reports = $env:IGA_REPORTS_CONTAINER_NAME
+    if ($env:IGA_PERSISTENCE_MODE -cne 'blob' -or $env:AzureWebJobsStorage__credential -ine 'managedidentity' -or
+        $env:AzureWebJobsStorage__clientId -ine $identity.client -or
+        [string]::IsNullOrWhiteSpace($env:IDENTITY_HEADER) -or
+        -not [uri]::IsWellFormedUriString($endpoint, [UriKind]::Absolute) -or
+        $endpoint -notmatch '^https?://(localhost|127\.0\.0\.1|169\.254\.\d+\.\d+|\[::1\])(:\d+)?/[^?#]+\z' -or
+        $blob -cne $env:IGA_BLOB_SERVICE_URI -or $blob -cnotmatch '^https://[a-z0-9.-]+/\z' -or
+        $state -cnotmatch '^[a-z0-9-]+\z' -or $reports -cnotmatch '^[a-z0-9-]+\z' -or $state -ceq $reports) {
+        throw 'Incomplete worker storage settings.'
+    }
+    @{
+        mode='blob'; client=$identity.client; principal=$identity.principal; tenant=$identity.tenant
+        endpoint=$endpoint; blob=$blob; state=$state; reports=$reports
+        leaseUri="${blob}$state/locks/reconciliation.lock"
+    }
+}
+
+function Stop-IgaStorageBinding {
+    $script:IgaStorageInvalid = $true
+    $script:IgaStorageToken = $null
+    $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
+    if ($null -ne $script:IgaStorageHealth) {
+        $script:IgaStorageHealth.bindingLost = $true
+        $script:IgaStorageHealth.lost = $true
+    }
+    $failure = [InvalidOperationException]::new('Storage binding is missing or changed. Further requests are blocked.')
+    $failure.Data['IgaLeaseLost'] = $true
+    $failure.Data['IgaStorageInvalid'] = $true
+    throw $failure
+}
+
+function Get-IgaStorageBinding {
+    param($Lock = $script:IgaReconciliationLock)
+    try {
+        if ($script:IgaStorageInvalid -or ($null -ne $script:IgaStorageHealth -and $script:IgaStorageHealth.bindingLost)) {
+            throw 'Storage invalidated.'
+        }
+        $current = Get-IgaStorageSettings
+        if ($null -eq $script:IgaStorageBinding) {
+            # A token without a binding has no reusable provenance.
+            $script:IgaStorageToken = $null
+            $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
+            $script:IgaStorageBinding = $current
+        }
+        $bound = $script:IgaStorageBinding
+        foreach ($key in $bound.Keys) {
+            if ($current[$key] -cne $bound[$key]) { throw 'Storage settings changed.' }
+        }
+        if ($bound.mode -eq 'blob' -and $null -ne $script:IgaContext) {
+            $foundation = $script:IgaContext.foundation
+            if ($foundation.stateContainerName -isnot [string] -or $foundation.reportsContainerName -isnot [string] -or
+                $foundation.stateContainerName -cne $bound.state -or $foundation.reportsContainerName -cne $bound.reports) {
+                throw 'Storage containers changed.'
+            }
+        }
+        if ($null -ne $Lock -and ($Lock.mode -cne $bound.mode -or
+            ($bound.mode -eq 'blob' -and $Lock.uri -cne $bound.leaseUri))) {
+            throw 'Lease destination changed.'
+        }
+        return $bound
+    }
+    catch { Stop-IgaStorageBinding }
+}
+
+function Get-IgaPersistenceMode {
+    (Get-IgaStorageBinding).mode
 }
 
 function Get-IgaAttributeSolutionObjectType {
@@ -907,7 +990,9 @@ function Add-IgaLifecycleEntry {
 
         [string]$ApprovalToken = '',
 
-        [string]$RetirementStatus = 'stale'
+        [string]$RetirementStatus = 'stale',
+
+        [string]$ObjectId = ''
     )
 
     $entry = [pscustomobject]@{
@@ -918,6 +1003,7 @@ function Add-IgaLifecycleEntry {
         pendingApproval = $PendingApproval
         approvalToken = $ApprovalToken
         retirementStatus = $RetirementStatus
+        objectId = $ObjectId
     }
 
     $script:IgaContext.report.lifecycle.staleEntries.Add($entry) | Out-Null
@@ -959,32 +1045,148 @@ function Get-IgaRetryAfterSeconds {
         $null
 }
 
+function Import-IgaGraphModule {
+    [Threading.Monitor]::Enter($script:IgaGraphGate)
+    try {
+        [AppDomain]::CurrentDomain.SetData($script:IgaGraphGate, [guid]::NewGuid().ToString('N'))
+        if ($null -ne $script:IgaGraphSession) {
+            $script:IgaGraphSession = $null
+            $script:IgaGraphInvalid = $true
+        }
+        $manifest = Join-Path (Split-Path $PSScriptRoot -Parent) 'Microsoft.Graph.Authentication/2.38.0/Microsoft.Graph.Authentication.psd1'
+        Import-Module -Name $manifest -Force -PassThru -ErrorAction Stop
+    }
+    finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
+}
+
+function Get-IgaRuntimeStatus {
+    if ($PSVersionTable.PSVersion -lt [version]'7.6' -or [Environment]::Version.Major -lt 10) {
+        throw 'Runtime validation requires PowerShell 7.6 or newer on .NET 10 or newer.'
+    }
+    $modules = @(Import-IgaGraphModule)
+    if ($modules.Count -ne 1 -or $modules[0].Name -ne 'Microsoft.Graph.Authentication') {
+        throw 'Runtime validation could not establish the vendored Graph module.'
+    }
+    $module = $modules[0]
+    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext', 'Get-MgRequestContext', 'Get-MgContext') {
+        $command = Get-Command -Name $name -ErrorAction Stop
+        if ($command.Version -ne $module.Version -or $command.Module.ModuleBase -cne $module.ModuleBase) {
+            throw 'Graph authentication command binding does not match the vendored module.'
+        }
+    }
+    [ordered]@{
+        schemaVersion = '1.0'
+        mode = 'runtimeValidationOnly'
+        status = 'succeeded'
+        powershell = $PSVersionTable.PSVersion.ToString()
+        dotnet = [Environment]::Version.ToString()
+        graphAuthenticationVersion = $module.Version.ToString()
+        commandBindingsVerified = $true
+    }
+}
+
+function Get-IgaWorkerIdentity {
+    $values = @{}
+    foreach ($field in 'CLIENT','PRINCIPAL','TENANT') {
+        $value = [Environment]::GetEnvironmentVariable("IGA_MANAGED_IDENTITY_${field}_ID")
+        $id = [guid]::Empty
+        if ($value -notmatch '^[a-fA-F0-9-]{36}\z' -or
+            -not [guid]::TryParseExact($value, 'D', [ref]$id) -or $id -eq [guid]::Empty) {
+            throw 'The attached worker identity configuration is incomplete or invalid.'
+        }
+        $values[$field] = $id.ToString('D')
+    }
+    [pscustomobject]$values
+}
+
+function Assert-IgaGraphSdk {
+    param($Module)
+    $loaded = @(Get-Module Microsoft.Graph.Authentication)
+    if ($loaded.Count -ne 1 -or -not [object]::ReferenceEquals($loaded[0], $Module) -or
+        $Module.Version -ne [version]'2.38.0') { throw 'Worker SDK changed.' }
+    foreach ($name in 'Connect-MgGraph','Set-MgRequestContext','Get-MgRequestContext','Get-MgContext','Invoke-MgGraphRequest') {
+        $command = Get-Command $name -ErrorAction Stop
+        if (-not [object]::ReferenceEquals($command.Module, $Module)) { throw 'Worker command binding changed.' }
+    }
+}
+
+function Assert-IgaGraphSession {
+    $session = $script:IgaGraphSession
+    $current = Get-IgaWorkerIdentity
+    if ($session.epoch -cne [AppDomain]::CurrentDomain.GetData($script:IgaGraphGate) -or
+        $session.client -cne $current.client -or $session.tenant -cne $current.tenant -or
+        $session.principal -cne $current.principal) { throw 'Worker configuration changed.' }
+    Assert-IgaGraphSdk $session.module
+    $context = Get-MgContext -ErrorAction Stop
+    if ($null -eq $context -or $context -is [array] -or
+        -not [object]::ReferenceEquals($session.context, $context)) {
+        throw 'Worker context was cleared or replaced.'
+    }
+    # The SDK reports a selector and client, not the ARM service principal ID.
+    $expected = @{
+        ManagedIdentityId = $session.client
+        ClientId = $session.client
+        TenantId = $session.tenant
+        AuthType = 'ManagedIdentity'
+        TokenCredentialType = 'ManagedIdentity'
+        ContextScope = 'Process'
+        Environment = 'Global'
+    }
+    foreach ($field in $expected.Keys) {
+        $entry = Get-IgaObjectPropertyEntry $context $field
+        $value = $entry.value
+        if ($entry.ambiguous -or ($value -isnot [string] -and $value -isnot [enum] -and $value -isnot [guid]) -or
+            -not [string]::Equals([string]$value, $expected[$field], [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Unexpected worker context.'
+        }
+    }
+}
+
+function Stop-IgaGraphSession {
+    $script:IgaGraphSession = $null
+    $script:IgaGraphInvalid = $true
+    $failure = [InvalidOperationException]::new('Worker Graph identity or session could not be verified. Reconciliation stopped.')
+    $failure.Data['IgaGraphInvalid'] = $true
+    throw $failure
+}
+
+function Assert-IgaGraphWritePolicy {
+    try {
+        $policy = Get-MgRequestContext -ErrorAction Stop
+        if ($null -eq $policy -or $policy -is [array]) { throw 'Expected one request policy.' }
+        $retry = Get-IgaObjectPropertyEntry $policy 'MaxRetry'
+        if ($retry.ambiguous -or $retry.value -isnot [int] -or $retry.value -ne 0) {
+            throw 'SDK retries must be disabled.'
+        }
+    }
+    catch { Stop-IgaGraphSession }
+}
+
 function Connect-IgaGraph {
-    if ($script:GraphConnected) {
-        return
+    [Threading.Monitor]::Enter($script:IgaGraphGate)
+    try {
+        if ($script:IgaGraphInvalid) { throw 'Worker session invalidated.' }
+        if ($null -eq $script:IgaGraphSession) {
+            # The context reference detects replacement only. Independent ARM values
+            # and fixed SDK fields remain authoritative even on in-place mutation.
+            $identity = Get-IgaWorkerIdentity
+            $module = Import-IgaGraphModule
+            Assert-IgaGraphSdk $module
+            $epoch = [AppDomain]::CurrentDomain.GetData($script:IgaGraphGate)
+            Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 -ErrorAction Stop | Out-Null
+            Connect-MgGraph -Identity -ClientId $identity.client -ContextScope Process -Environment Global -NoWelcome -ErrorAction Stop | Out-Null
+            $script:IgaGraphSession = @{
+                client=$identity.client; principal=$identity.principal; tenant=$identity.tenant
+                module=$module; epoch=$epoch
+                context=Get-MgContext -ErrorAction Stop
+            }
+        }
+        Assert-IgaGraphSession
     }
-
-    $modulesRoot = Split-Path $PSScriptRoot -Parent
-    $graphModuleRoot = Join-Path $modulesRoot 'Microsoft.Graph.Authentication'
-    $graphModuleManifest = Get-ChildItem -Path $graphModuleRoot -Filter 'Microsoft.Graph.Authentication.psd1' -Recurse |
-        Sort-Object FullName |
-        Select-Object -First 1
-
-    if ($null -eq $graphModuleManifest) {
-        throw 'Unable to locate the vendored Microsoft.Graph.Authentication module.'
+    catch {
+        Stop-IgaGraphSession
     }
-
-    Import-Module $graphModuleManifest.FullName -Force
-    Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 | Out-Null
-
-    if (-not [string]::IsNullOrWhiteSpace($env:IGA_MANAGED_IDENTITY_CLIENT_ID)) {
-        Connect-MgGraph -Identity -ClientId $env:IGA_MANAGED_IDENTITY_CLIENT_ID -NoWelcome | Out-Null
-    }
-    else {
-        Connect-MgGraph -Identity -NoWelcome | Out-Null
-    }
-
-    $script:GraphConnected = $true
+    finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
 }
 
 function Invoke-IgaGraphRequest {
@@ -996,24 +1198,45 @@ function Invoke-IgaGraphRequest {
         [string]$Uri,
 
         [AllowNull()]
-        [object]$Body
+        [object]$Body,
+
+        [switch]$NoRetry
     )
 
     Assert-IgaGraphMutationWasGated -Method $Method -Uri $Uri
-    Connect-IgaGraph
-    $maxAttempts = 5
+    $maxAttempts = if ($NoRetry -or $Method -ne 'GET') { 1 } else { 5 }
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-        Assert-IgaReconciliationLock -RequireLock:($Method.ToUpperInvariant() -in @('POST', 'PATCH', 'PUT', 'DELETE'))
         try {
-            if ($PSBoundParameters.ContainsKey('Body')) {
-                $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject
+            [Threading.Monitor]::Enter($script:IgaGraphGate)
+            try {
+                Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
+                Connect-IgaGraph
+                Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
+                if ($Method -ne 'GET') {
+                    Assert-IgaGraphWritePolicy
+                    # The live policy read can overlap renewal loss or storage drift.
+                    # Revalidate both before entering the dispatch/acknowledgement block.
+                    Assert-IgaReconciliationLock -RequireLock
+                }
+                try {
+                    if ($PSBoundParameters.ContainsKey('Body')) {
+                        $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject -ErrorAction Stop
+                    }
+                    else { $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject -ErrorAction Stop }
+                }
+                finally {
+                    # Reject drift even on a failed dispatch, before retry or acknowledgement.
+                    Connect-IgaGraph
+                    if ($Method -ne 'GET') { Assert-IgaGraphWritePolicy }
+                    Assert-IgaReconciliationLock
+                }
+                return $result
             }
-            else { $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject }
-            Assert-IgaReconciliationLock
-            return $result
+            finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
         }
         catch {
+            if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
             $statusCode = $null
             $retryAfterSeconds = $null
             $responseStatusCodeProperty = $_.Exception.PSObject.Properties['ResponseStatusCode']
@@ -1130,6 +1353,7 @@ function Resolve-IgaBootstrapUserReferences {
             }
         }
         catch {
+            if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
             Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message $_.Exception.Message
         }
     }
@@ -1168,6 +1392,8 @@ function Get-IgaFoundationConfig {
         directSolutions = $directSolutions
         profileIds = $profileIds
         requiredGraphApplicationPermissions = @($foundation.requiredGraphApplicationPermissions)
+        secureAppRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'secureAppRequiredGraphApplicationPermissions')
+        catalogRequiredGraphApplicationPermissions = @(Get-IgaPermissionProperty $foundation 'catalogRequiredGraphApplicationPermissions')
         secureAppPoliciesEnabledByDefault = [bool]$foundation.secureAppPoliciesEnabledByDefault
         stateContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_STATE_CONTAINER_NAME)) { $env:IGA_STATE_CONTAINER_NAME } else { 'iga-state' }
         reportsContainerName = if (-not [string]::IsNullOrWhiteSpace($env:IGA_REPORTS_CONTAINER_NAME)) { $env:IGA_REPORTS_CONTAINER_NAME } else { 'iga-reports' }
@@ -1178,7 +1404,7 @@ function Get-IgaFoundationConfig {
         maxMutationsPerTarget = if (-not [string]::IsNullOrWhiteSpace($env:IGA_MAX_MUTATIONS_PER_TARGET)) { [int]$env:IGA_MAX_MUTATIONS_PER_TARGET } else { 25 }
         bridgeIntuneFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_INTUNE_BRIDGE_FAILURE_POLICY)) { $env:IGA_INTUNE_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
         bridgeDefenderFailurePolicy = if (-not [string]::IsNullOrWhiteSpace($env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY)) { $env:IGA_DEFENDER_BRIDGE_FAILURE_POLICY.ToLowerInvariant() } else { 'warn' }
-        retirementApprovals = @(ConvertFrom-IgaEnvironmentJson -Value $env:IGA_RETIREMENT_APPROVALS_JSON -SettingName 'IGA_RETIREMENT_APPROVALS_JSON')
+        retirementApprovals = @(ConvertFrom-IgaRetirementApprovals -Value $env:IGA_RETIREMENT_APPROVALS_JSON)
         groupOwnerObjectIds = @(Get-IgaStringList -Value $env:IGA_GROUP_OWNER_OBJECT_IDS)
         secureAppBootstrapMemberObjectIds = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_MEMBER_OBJECT_IDS)
         secureAppBootstrapIdentityReferences = @(Get-IgaStringList -Value $env:IGA_SECURE_APP_BOOTSTRAP_IDENTITY_REFERENCES)
@@ -1202,22 +1428,140 @@ function Get-IgaStableHash {
     ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
 }
 
+function ConvertFrom-IgaRetirementApprovals {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) { return }
+    try {
+        # Reject duplicate keys before PowerShell can discard an earlier action.
+        $options = [System.Text.Json.JsonDocumentOptions]@{ AllowDuplicateProperties = $false }
+        [System.Text.Json.JsonDocument]::Parse($Value, $options).Dispose()
+        $items = ConvertFrom-Json -InputObject $Value -NoEnumerate -ErrorAction Stop
+        if ($items -isnot [array]) { throw 'Expected an array.' }
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($item in $items) {
+            if ($item -isnot [System.Management.Automation.PSCustomObject] -or
+                @($item.PSObject.Properties).Count -ne 2 -or
+                $item.approvalToken -isnot [string] -or $item.approvalToken -cnotmatch '\A[0-9a-f]{24}\z' -or
+                $item.action -isnot [string] -or $item.action -cnotmatch '\A(?:delete|tombstone)\z' -or
+                -not $seen.Add($item.approvalToken)) {
+                throw 'Invalid retirement approval.'
+            }
+        }
+        $items
+    }
+    catch {
+        throw 'IGA_RETIREMENT_APPROVALS_JSON must be an array of unique report tokens with one delete or tombstone action each.'
+    }
+}
+
 function Get-IgaRetirementApprovalToken {
     param(
         [Parameter(Mandatory)][string]$SolutionId,
         [Parameter(Mandatory)][string]$Value,
-        [Parameter(Mandatory)][string]$ObjectId
+        [Parameter(Mandatory)][string]$ObjectId,
+        [Parameter(Mandatory)][string]$ReportId
     )
 
-    (Get-IgaStableHash -Value "$SolutionId|$Value|$ObjectId").Substring(0, 24)
+    (Get-IgaStableHash -Value "$ReportId|$SolutionId|$Value|$ObjectId").Substring(0, 24)
 }
 
-function Get-IgaRetirementApproval {
-    param([Parameter(Mandatory)][string]$ApprovalToken)
+function Get-IgaRetirementApprovals {
+    # The existing reader follows latest.json to its ID-bound, create-only run.
+    # Never accept a token calculated from this run or solution state alone.
+    $approved = @{}
+    $requests = $script:IgaContext.foundation.retirementApprovals
+    if ($requests.Count -eq 0) { return $approved }
+    if ($script:IgaContext.Contains('retirementApprovalsById')) { return $script:IgaContext.retirementApprovalsById }
+    $report = Get-IgaLatestRunReport
+    if ($null -eq $report -or $report.reportId -isnot [string] -or
+        $report.status -isnot [string] -or $report.status -cne 'succeeded' -or
+        $report.impact.blocked -isnot [bool] -or $report.impact.blocked -or
+        $report.lifecycle.pendingApproval -isnot [array]) {
+        throw 'Retirement requires a successful, bound report with pending candidates.'
+    }
+    foreach ($request in $requests) {
+        if ($request.approvalToken -isnot [string] -or $request.action -isnot [string] -or
+            $request.action -cnotmatch '\A(?:delete|tombstone)\z') {
+            throw 'Invalid retirement approval.'
+        }
+        $matches = @($report.lifecycle.pendingApproval | Where-Object {
+            $_.approvalToken -ceq $request.approvalToken
+        })
+        if ($matches.Count -ne 1) { throw 'Retirement approval must match exactly one reported candidate.' }
+        $entry = $matches[0]
+        if ($entry -isnot [System.Management.Automation.PSCustomObject] -or
+            $entry.pendingApproval -isnot [bool] -or -not $entry.pendingApproval -or
+            $entry.retirementStatus -cne 'pending-approval' -or
+            @($report.lifecycle.pendingApproval | Where-Object { $_.objectId -eq $entry.objectId }).Count -ne 1 -or
+            $entry.approvalToken -isnot [string] -or $entry.objectId -isnot [string] -or
+            $entry.value -isnot [string] -or $entry.solutionId -isnot [string] -or
+            $entry.approvalToken -cne (Get-IgaRetirementApprovalToken -SolutionId $entry.solutionId -Value $entry.value -ObjectId $entry.objectId -ReportId $report.reportId) -or
+            $approved.ContainsKey($entry.objectId)) {
+            throw 'Retirement approval has an invalid or duplicate report binding.'
+        }
+        $approved[$entry.objectId] = [pscustomobject]@{
+            candidate = $entry
+            action = $request.action
+        }
+    }
+    $script:IgaContext.retirementApprovalsById = $approved
+    $approved
+}
 
-    @($script:IgaContext.foundation.retirementApprovals | Where-Object {
-        [string]$_.approvalToken -eq $ApprovalToken -and @('tombstone', 'delete') -contains [string]$_.action
-    }) | Select-Object -First 1
+function Test-IgaManagementExclusion {
+    param([object]$Group)
+
+    if (Get-IgaOptionalObjectPropertyValue -InputObject $Group -PropertyName 'igaManagementExcluded') { return $true }
+    foreach ($tag in @('[iga:do-not-manage]', $script:IgaContext.foundation.doNotManageTag)) {
+        if (-not [string]::IsNullOrWhiteSpace($tag) -and $Group.description -is [string] -and
+            $Group.description.Contains($tag, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-IgaRetirementValueAllowed {
+    param([object]$Solution, [string]$Value)
+
+    # A policy change can suppress a still-present value during discovery.
+    $allow = @(ConvertTo-IgaStringArray (Get-IgaOptionalObjectPropertyValue $Solution 'allowList') |
+        ForEach-Object { Normalize-IgaAttributeValue $_ })
+    $deny = @(ConvertTo-IgaStringArray (Get-IgaOptionalObjectPropertyValue $Solution 'denyList') |
+        ForEach-Object { Normalize-IgaAttributeValue $_ })
+    $normalized = Normalize-IgaAttributeValue $Value
+    $normalized -and $normalized -notin $deny -and ($allow.Count -eq 0 -or $normalized -in $allow)
+}
+
+function Test-IgaRetirementTarget {
+    param([object]$Group, [object]$Solution, [object]$Entry)
+
+    if ($null -eq $Group -or $Group.id -isnot [string] -or
+        -not [string]::Equals($Group.id, $Entry.objectId, [StringComparison]::OrdinalIgnoreCase) -or
+        $Group.mailNickname -isnot [string] -or
+        -not [string]::Equals($Group.mailNickname, $Entry.mailNickname, [StringComparison]::OrdinalIgnoreCase) -or
+        $Group.description -isnot [string] -or
+        (Test-IgaManagementExclusion -Group $Group)) {
+        return $false
+    }
+    # The general metadata reader uses last-key-wins. Destructive actions
+    # require a single unambiguous copy of every marker emitted at creation.
+    $expected = @{
+        ManagedBy = 'azd-entra-iga'
+        ManagedVersion = '1'
+        SolutionId = $Solution.id
+        ObjectType = Get-IgaAttributeSolutionObjectType -Solution $Solution
+        Value = $Entry.value
+    }
+    $lines = $Group.description -split "`r?`n"
+    foreach ($key in $expected.Keys) {
+        $markers = @($lines | Where-Object { $_.StartsWith("$key=", [StringComparison]::OrdinalIgnoreCase) })
+        if ($markers.Count -ne 1 -or -not $markers[0].Equals("$key=$($expected[$key])", [StringComparison]::Ordinal)) {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Get-IgaSelectedSolutions {
@@ -1246,27 +1590,30 @@ function Get-IgaSelectedSolutions {
     }
 
     $enabledIds = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($id in $Foundation.directSolutions) {
+        [void]$enabledIds.Add($id)
+    }
+
+    foreach ($profileId in $Foundation.profileIds) {
+        $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
+        if ($null -eq $profile) {
+            throw "Unknown profileId '$profileId'."
+        }
+
+        foreach ($solutionId in @($profile.solutions)) {
+            [void]$enabledIds.Add($solutionId)
+        }
+    }
+
     $requestedIds = @($RequestedSolutionIds)
     if ($requestedIds.Count -gt 0) {
         foreach ($id in $requestedIds) {
-            [void]$enabledIds.Add($id)
-        }
-    }
-    else {
-        foreach ($id in $Foundation.directSolutions) {
-            [void]$enabledIds.Add($id)
-        }
-
-        foreach ($profileId in $Foundation.profileIds) {
-            $profile = $profiles | Where-Object { $_.id -eq $profileId } | Select-Object -First 1
-            if ($null -eq $profile) {
-                throw "Unknown profileId '$profileId'."
-            }
-
-            foreach ($solutionId in @($profile.solutions)) {
-                [void]$enabledIds.Add($solutionId)
+            if (-not $enabledIds.Contains($id)) {
+                throw [System.ArgumentException]::new('Requested solution IDs must be enabled in the deployment.', 'RequestedSolutionIds')
             }
         }
+        $enabledIds.Clear()
+        $enabledIds.UnionWith($RequestedSolutionIds)
     }
 
     if ($enabledIds.Count -eq 0) {
@@ -1294,7 +1641,7 @@ function Get-IgaLocalPersistencePath {
         [string]$BlobName
     )
 
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) 'azd-entra-iga'
+    $root = Join-Path (Get-IgaStorageBinding).root 'azd-entra-iga'
     $path = Join-Path $root $ContainerName
     foreach ($segment in $BlobName.Split('/', [System.StringSplitOptions]::RemoveEmptyEntries)) {
         $path = Join-Path $path $segment
@@ -1304,35 +1651,32 @@ function Get-IgaLocalPersistencePath {
 }
 
 function Get-IgaStorageAccessToken {
-    if ($script:IgaStorageToken -and $script:IgaStorageTokenExpiresAt -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
+    $binding = Get-IgaStorageBinding
+    if ($binding.mode -ne 'blob') { Stop-IgaStorageBinding }
+    if ($script:IgaStorageToken -and $script:IgaStorageTokenExpiresAt -gt [datetime]::UtcNow.AddMinutes(5)) {
         return $script:IgaStorageToken
     }
 
     $resource = [uri]::EscapeDataString('https://storage.azure.com/')
-    $clientId = $env:IGA_MANAGED_IDENTITY_CLIENT_ID
-    $tokenUri = $null
-    $headers = @{}
-
-    if (-not [string]::IsNullOrWhiteSpace($env:IDENTITY_ENDPOINT) -and -not [string]::IsNullOrWhiteSpace($env:IDENTITY_HEADER)) {
-        $tokenUri = "$($env:IDENTITY_ENDPOINT)?api-version=2019-08-01&resource=$resource"
-        if (-not [string]::IsNullOrWhiteSpace($clientId)) {
-            $tokenUri = "$tokenUri&client_id=$([uri]::EscapeDataString($clientId))"
-        }
-
-        $headers['X-IDENTITY-HEADER'] = $env:IDENTITY_HEADER
+    $tokenUri = "$($binding.endpoint)?api-version=2019-08-01&resource=$resource&client_id=$($binding.client)"
+    $headers = @{ 'X-IDENTITY-HEADER' = $env:IDENTITY_HEADER }
+    try {
+        $response = Invoke-RestMethod -Method GET -Uri $tokenUri -Headers $headers -TimeoutSec 10 -MaximumRedirection 0 -ErrorAction Stop
+        $expires = [DateTimeOffset]::FromUnixTimeSeconds([long]$response.expires_on).UtcDateTime
+        if ($response.access_token -isnot [string] -or [string]::IsNullOrWhiteSpace($response.access_token) -or
+            $expires -le [datetime]::UtcNow) { throw 'Invalid storage response.' }
     }
-    else {
-        $tokenUri = "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2019-08-01&resource=$resource"
-        if (-not [string]::IsNullOrWhiteSpace($clientId)) {
-            $tokenUri = "$tokenUri&client_id=$([uri]::EscapeDataString($clientId))"
-        }
-
-        $headers['Metadata'] = 'true'
+    catch {
+        $null = Get-IgaStorageBinding
+        throw 'Managed identity storage token acquisition failed.'
     }
-
-    $tokenResponse = Invoke-RestMethod -Method GET -Uri $tokenUri -Headers $headers -TimeoutSec 10
-    $script:IgaStorageToken = $tokenResponse.access_token
-    $script:IgaStorageTokenExpiresAt = (Get-Date '1970-01-01T00:00:00Z').AddSeconds([double]$tokenResponse.expires_on).ToUniversalTime()
+    $null = Get-IgaStorageBinding
+    $selector = Get-IgaObjectPropertyEntry $response 'client_id'
+    if ($selector.present -and ($selector.ambiguous -or $selector.value -isnot [string] -or $selector.value -ine $binding.client)) {
+        Stop-IgaStorageBinding
+    }
+    $script:IgaStorageToken = $response.access_token
+    $script:IgaStorageTokenExpiresAt = $expires
     $script:IgaStorageToken
 }
 
@@ -1369,8 +1713,8 @@ function Invoke-IgaStorageRequest {
         [switch]$CreateOnly
     )
 
-    $mode = Get-IgaPersistenceMode
-    if ($mode -eq 'filesystem') {
+    $binding = Get-IgaStorageBinding
+    if ($binding.mode -eq 'filesystem') {
         $path = Get-IgaLocalPersistencePath -ContainerName $ContainerName -BlobName $BlobName
         switch ($Method) {
             'GET' {
@@ -1399,7 +1743,9 @@ function Invoke-IgaStorageRequest {
         }
     }
 
-    $blobUri = "{0}{1}/{2}" -f $env:AzureWebJobsStorage__blobServiceUri, $ContainerName, (ConvertTo-IgaBlobRelativePath -BlobName $BlobName)
+    $expectedContainer = if ($BlobName.StartsWith('solutions/')) { $binding.state } else { $binding.reports }
+    if ($ContainerName -cne $expectedContainer) { Stop-IgaStorageBinding }
+    $blobUri = "{0}{1}/{2}" -f $binding.blob, $ContainerName, (ConvertTo-IgaBlobRelativePath -BlobName $BlobName)
     $headers = @{
         Authorization = "Bearer $(Get-IgaStorageAccessToken)"
         'x-ms-version' = '2023-11-03'
@@ -1414,22 +1760,25 @@ function Invoke-IgaStorageRequest {
         if ($Method -eq 'PUT' -and ($ContainerName -eq $script:IgaContext.foundation.stateContainerName -or $BlobName -in @('latest.json', 'pending-approval.json'))) {
             Assert-IgaReconciliationLock -RequireLock
         }
+        $null = Get-IgaStorageBinding
         if ($PSBoundParameters.ContainsKey('Body')) {
-            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+            return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -Body $Body -ContentType 'application/json; charset=utf-8' -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 20
         }
-        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -TimeoutSec 20
+        return Invoke-WebRequest -Method $Method -Uri $blobUri -Headers $headers -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 20
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
         if ($Method -eq 'GET' -and $statusCode -eq 404) {
             return $null
         }
-        throw
+        if ($_.Exception.Data['IgaLeaseLost']) { throw }
+        throw 'Blob storage request failed.'
     }
 }
 
 function Enter-IgaReconciliationLock {
-    $mode = Get-IgaPersistenceMode
+    $binding = Get-IgaStorageBinding
+    $mode = $binding.mode
     if ($mode -eq 'filesystem') {
         $path = Get-IgaLocalPersistencePath -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName 'locks/reconciliation.lock'
         $directory = Split-Path -Parent $path
@@ -1443,7 +1792,7 @@ function Enter-IgaReconciliationLock {
         catch [System.IO.IOException] { return $null }
     }
 
-    $blobUri = "{0}{1}/{2}" -f $env:AzureWebJobsStorage__blobServiceUri, $script:IgaContext.foundation.stateContainerName, (ConvertTo-IgaBlobRelativePath -BlobName 'locks/reconciliation.lock')
+    $blobUri = $binding.leaseUri
     $headers = @{
         Authorization = "Bearer $(Get-IgaStorageAccessToken)"
         'x-ms-version' = '2023-11-03'
@@ -1453,7 +1802,8 @@ function Enter-IgaReconciliationLock {
     }
     try {
         try {
-            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
+            $null = Get-IgaStorageBinding
+            Invoke-WebRequest -Method PUT -Uri $blobUri -Headers $headers -Body '{}' -ContentType 'application/json' -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
         }
         catch {
             $createStatusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
@@ -1469,15 +1819,18 @@ function Enter-IgaReconciliationLock {
             'x-ms-lease-duration' = '60'
             'x-ms-proposed-lease-id' = $proposedLeaseId
         }
+        $null = Get-IgaStorageBinding
         $acquiredAt = [Environment]::TickCount64
-        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+        Invoke-WebRequest -Method PUT -Uri "${blobUri}?comp=lease" -Headers $leaseHeaders -Body ([byte[]]@()) -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
         $renewal = Start-IgaLeaseRenewal -Uri $blobUri -LeaseId $proposedLeaseId -AcquiredAt $acquiredAt
+        $script:IgaStorageHealth = $renewal.state
         return @{ mode = $mode; uri = $blobUri; leaseId = $proposedLeaseId; renewal = $renewal }
     }
     catch {
         $statusCode = Get-IgaExceptionStatusCode -ErrorRecord $_
         if ($statusCode -eq 409) { return $null }
-        throw
+        if ($_.Exception.Data['IgaLeaseLost']) { throw }
+        throw 'Blob lease acquisition failed.'
     }
 }
 
@@ -1488,21 +1841,23 @@ function Exit-IgaReconciliationLock {
         $Lock.stream.Dispose()
         return
     }
-    [string]$lockUri = $Lock.uri
-    [string]$leaseId = $Lock.leaseId
     Stop-IgaLeaseRenewal -Renewal $Lock.renewal
-    $headers = @{
-        Authorization = "Bearer $(Get-IgaStorageAccessToken)"
-        'x-ms-version' = '2023-11-03'
-        'x-ms-date' = (Get-Date).ToUniversalTime().ToString('R')
-        'x-ms-lease-action' = 'release'
-        'x-ms-lease-id' = $leaseId
-    }
     try {
-        Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) -TimeoutSec 10 | Out-Null
+        $lockUri = (Get-IgaStorageBinding -Lock $Lock).leaseUri
+        $headers = @{
+            Authorization = "Bearer $(Get-IgaStorageAccessToken)"
+            'x-ms-version' = '2023-11-03'
+            'x-ms-date' = (Get-Date).ToUniversalTime().ToString('R')
+            'x-ms-lease-action' = 'release'
+            'x-ms-lease-id' = $Lock.leaseId
+        }
+        $null = Get-IgaStorageBinding -Lock $Lock
+        Invoke-WebRequest -Method PUT -Uri "${lockUri}?comp=lease" -Headers $headers -Body ([byte[]]@()) -MaximumRedirection 0 -ErrorAction Stop -TimeoutSec 10 | Out-Null
     }
     catch {
-        if ((Get-IgaExceptionStatusCode -ErrorRecord $_) -notin @(409, 412)) { throw }
+        # Never release through a changed binding. The finite lease expires.
+        if ($_.Exception.Data['IgaStorageInvalid']) { return }
+        if ((Get-IgaExceptionStatusCode -ErrorRecord $_) -notin @(409, 412)) { throw 'Blob lease release failed.' }
         # An expired/lost lease must never release the replacement owner's lease.
     }
 }
@@ -1553,10 +1908,19 @@ function Write-IgaPersistedJson {
 function Get-IgaSolutionState {
     param(
         [Parameter(Mandatory)]
-        [string]$SolutionId
+        [string]$SolutionId,
+        [switch]$PreflightOnly
     )
 
     $state = Read-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$SolutionId.json"
+    # Even a malformed or null marker requires explicit resolution. Check before
+    # migration, discovery, bridge writes or any replacement of this state.
+    if ($null -ne $state -and (Get-IgaObjectPropertyEntry $state 'retirementInFlight').present) {
+        $errorRecord = [InvalidOperationException]::new('A prior retirement outcome is unresolved. Review the exact target and solution state before continuing.')
+        $errorRecord.Data['IgaRetirementHeld'] = $true
+        throw $errorRecord
+    }
+    if ($PreflightOnly) { return }
     if ($null -ne $state) {
         $versionProperty = $state.PSObject.Properties['version']
         $version = if ($null -ne $versionProperty) { [int]$versionProperty.Value } else { 1 }
@@ -1675,11 +2039,16 @@ function Get-IgaPlaceholderId {
 function Get-IgaGroupByMailNickname {
     param(
         [Parameter(Mandatory)]
-        [string]$MailNickname
+        [string]$MailNickname,
+
+        [switch]$RequireUnique
     )
 
     $escapedMailNickname = ConvertTo-IgaODataLiteral -Value $MailNickname
     $groups = Get-IgaGraphCollection -Uri "/beta/groups?`$filter=mailNickname eq '$escapedMailNickname'&`$select=id,displayName,mailNickname,description,groupTypes,membershipRule,membershipRuleProcessingState"
+    if ($RequireUnique -and @($groups).Count -ne 1) {
+        throw 'Retirement requires exactly one group match.'
+    }
     $groups | Select-Object -First 1
 }
 
@@ -1854,8 +2223,8 @@ function Ensure-IgaGroup {
     )
 
     $existingGroup = Get-IgaGroupByMailNickname -MailNickname $MailNickname
-    if ($null -ne $existingGroup -and -not [string]::IsNullOrWhiteSpace($script:IgaContext.foundation.doNotManageTag) -and -not [string]::IsNullOrWhiteSpace($existingGroup.description) -and $existingGroup.description.Contains($script:IgaContext.foundation.doNotManageTag)) {
-        Add-IgaOperation -Action 'skip-group-management' -Target $DisplayName -Details "Existing group contains exclusion tag $($script:IgaContext.foundation.doNotManageTag)."
+    if ($null -ne $existingGroup -and (Test-IgaManagementExclusion -Group $existingGroup)) {
+        Add-IgaOperation -Action 'skip-group-management' -Target $DisplayName -Details 'Existing group is excluded from management.'
         $existingGroup | Add-Member -NotePropertyName igaManagementExcluded -NotePropertyValue $true -Force
         return $existingGroup
     }
@@ -2458,10 +2827,18 @@ function Update-IgaAttributeSolutionState {
     $now = Get-IgaUtcTimestamp
     $retirementGraceDays = [int]$script:IgaContext.foundation.retirementGraceDays
 
+    $approvals = $null
     $priorEntries = @($state.entries) + @($state.staleEntries)
     $priorByValue = @{}
+    $priorById = @{}
     foreach ($entry in $priorEntries) {
+        if ($priorByValue.ContainsKey([string]$entry.value)) { throw 'Duplicate solution state value.' }
         $priorByValue[[string]$entry.value] = $entry
+        $id = (Get-IgaObjectPropertyEntry -InputObject $entry -PropertyName 'objectId').value
+        if ($id -is [string] -and $id) {
+            if ($priorById.ContainsKey($id)) { throw 'Duplicate managed object ID in solution state.' }
+            $priorById[$id] = $entry.value
+        }
     }
 
     $activeEntries = New-Object System.Collections.Generic.List[object]
@@ -2469,6 +2846,11 @@ function Update-IgaAttributeSolutionState {
     $currentValues = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
 
     foreach ($candidate in $Candidates) {
+        $candidateId = (Get-IgaObjectPropertyEntry -InputObject $candidate -PropertyName 'objectId').value
+        if ($candidateId -is [string] -and $candidateId -and $priorById.ContainsKey($candidateId) -and
+            $priorById[$candidateId] -ne $candidate.value) {
+            throw 'An active group cannot be retired under another value.'
+        }
         [void]$currentValues.Add([string]$candidate.value)
         $priorEntry = $priorByValue[[string]$candidate.value]
         $activeEntries.Add([pscustomobject]@{
@@ -2476,7 +2858,7 @@ function Update-IgaAttributeSolutionState {
             memberCount = $candidate.memberCount
             displayName = $candidate.displayName
             mailNickname = $candidate.mailNickname
-            objectId = Get-IgaOptionalObjectPropertyValue -InputObject $candidate -PropertyName 'objectId'
+            objectId = $candidateId
             firstSeenAt = if ($null -ne $priorEntry) { $priorEntry.firstSeenAt } else { $now }
             lastSeenAt = $now
             staleSince = $null
@@ -2505,17 +2887,29 @@ function Update-IgaAttributeSolutionState {
             $pendingApproval = $false
         }
 
-        $group = $null
-        $objectId = [string](Get-IgaOptionalObjectPropertyValue -InputObject $priorEntry -PropertyName 'objectId')
-        if ($pendingApproval -and [string]::IsNullOrWhiteSpace($objectId)) {
-            $group = Get-IgaGroupByMailNickname -MailNickname ([string]$priorEntry.mailNickname)
-            if ($null -ne $group -and (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id)) {
-                $objectId = [string]$group.id
+        # A nickname is mutable. Never promote a nickname lookup to an ID,
+        # including for legacy entries with no saved managed object ID.
+        $savedId = (Get-IgaObjectPropertyEntry -InputObject $priorEntry -PropertyName 'objectId').value
+        $parsedId = [guid]::Empty
+        $objectId = ''
+        if ($savedId -is [string] -and $savedId.Length -eq 36 -and
+            [guid]::TryParseExact($savedId, 'D', [ref]$parsedId) -and $parsedId -ne [guid]::Empty -and
+            -not (Get-IgaOptionalObjectPropertyValue -InputObject $priorEntry -PropertyName 'igaManagementExcluded')) {
+            $objectId = $savedId
+        }
+        $approvalToken = ''
+        $approval = $null
+        $retirementStatus = 'stale'
+        if ($pendingApproval) {
+            $retirementStatus = 'ownership-unverified'
+            if ($objectId -and $priorEntry.value -is [string] -and $priorEntry.mailNickname -is [string] -and
+                (Test-IgaRetirementValueAllowed -Solution $Solution -Value $priorEntry.value)) {
+                if ($null -eq $approvals) { $approvals = Get-IgaRetirementApprovals }
+                $approval = $approvals[$objectId]
+                $approvalToken = Get-IgaRetirementApprovalToken -SolutionId $Solution.id -Value $priorEntry.value -ObjectId $objectId -ReportId $script:IgaContext.report.reportId
+                $retirementStatus = 'pending-approval'
             }
         }
-        $approvalToken = if ($pendingApproval -and -not [string]::IsNullOrWhiteSpace($objectId)) { Get-IgaRetirementApprovalToken -SolutionId $Solution.id -Value ([string]$priorEntry.value) -ObjectId $objectId } else { '' }
-        $approval = if (-not [string]::IsNullOrWhiteSpace($approvalToken)) { Get-IgaRetirementApproval -ApprovalToken $approvalToken } else { $null }
-        $retirementStatus = if ($null -ne $approval) { "approved-$($approval.action)" } elseif ($pendingApproval -and [string]::IsNullOrWhiteSpace($approvalToken)) { 'ownership-unverified' } elseif ($pendingApproval) { 'pending-approval' } else { 'stale' }
         $staleEntry = [pscustomobject]@{
             value = $priorEntry.value
             memberCount = $priorEntry.memberCount
@@ -2530,47 +2924,67 @@ function Update-IgaAttributeSolutionState {
             retirementStatus = $retirementStatus
         }
 
-        $staleEntries.Add($staleEntry) | Out-Null
-        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval -ApprovalToken $approvalToken -RetirementStatus $retirementStatus
-
         if ($null -ne $approval) {
-            if ($null -eq $group) { $group = Get-IgaGroupByMailNickname -MailNickname $staleEntry.mailNickname }
-            $action = [string]$approval.action
-            if ($null -eq $group -and $action -ne 'delete') {
-                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            $issued = $approval.candidate
+            if ($state.solutionId -isnot [string] -or -not $state.solutionId.Equals($Solution.id, [StringComparison]::Ordinal) -or
+                -not $issued.solutionId.Equals($Solution.id, [StringComparison]::Ordinal) -or
+                -not $issued.value.Equals($staleEntry.value, [StringComparison]::Ordinal) -or
+                -not $issued.objectId.Equals($objectId, [StringComparison]::OrdinalIgnoreCase) -or
+                @($state.retirementHistory | Where-Object { $_.approvalToken -eq $issued.approvalToken }).Count -gt 0) {
+                throw 'Retirement approval does not match the current stale entry or has already been consumed.'
             }
-            if ($null -ne $group -and ([string]$group.id -ne $objectId -or -not (Test-IgaManagedGroupOwnership -Group $group -SolutionId $Solution.id))) {
-                throw "Approved retirement '$approvalToken' did not resolve to an exactly owned managed group."
+            $group = Get-IgaGroupByMailNickname -MailNickname $staleEntry.mailNickname -RequireUnique
+            if (-not (Test-IgaRetirementTarget -Group $group -Solution $Solution -Entry $staleEntry)) {
+                throw 'Retirement requires one matching, owned, non-excluded group.'
             }
 
-            $script:IgaContext.report.lifecycle.approvedActions.Add([pscustomobject]@{
+            $action = $approval.action
+            $decision = [pscustomobject]@{
                 solutionId = $Solution.id
                 value = $staleEntry.value
-                approvalToken = $approvalToken
+                objectId = $objectId
+                approvalToken = $issued.approvalToken
                 action = $action
-            }) | Out-Null
-            if ($action -eq 'delete') {
-                $targetName = if ($null -ne $group) { [string]$group.displayName } else { [string]$staleEntry.displayName }
-                Add-IgaOperation -Action 'delete-retired-group' -Target $targetName -Details $approvalToken
-                if (-not (Test-IgaPlanOnly) -and $null -ne $group) { Invoke-IgaGraphRequest -Method DELETE -Uri "/v1.0/groups/$($group.id)" | Out-Null }
             }
-            else {
-                Add-IgaOperation -Action 'tombstone-retired-group' -Target $group.displayName -Details $approvalToken
-                if (-not (Test-IgaPlanOnly)) {
-                    Invoke-IgaGraphRequest -Method PATCH -Uri "/beta/groups/$($group.id)" -Body @{
-                        membershipRuleProcessingState = 'Paused'
-                        description = New-IgaManagedDescription -BaseDescription "Tombstoned retired group: $($staleEntry.value)" -SolutionId $Solution.id -Value $staleEntry.value -ObjectType 'group'
-                    } | Out-Null
+            $beforeGate = [int](Get-IgaOptionalObjectPropertyValue -InputObject $script:IgaContext -PropertyName 'pendingMutationApprovals')
+            Add-IgaOperation -Action "$action-retired-group" -Target $group.displayName -Details $issued.approvalToken
+            if (-not (Test-IgaPlanOnly)) {
+                # Checkpoint on the existing leased solution blob before dispatch.
+                # A timeout, crash or failed final save must leave a durable hold.
+                try {
+                    $state | Add-Member -NotePropertyName retirementInFlight -NotePropertyValue $decision
+                    Write-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$($Solution.id).json" -Value $state -ErrorAction Stop
+                    if ($action -ceq 'delete') {
+                        Invoke-IgaGraphRequest -Method DELETE -Uri "/v1.0/groups/$objectId" -NoRetry -ErrorAction Stop | Out-Null
+                    }
+                    else {
+                        Invoke-IgaGraphRequest -Method PATCH -Uri "/beta/groups/$objectId" -NoRetry -ErrorAction Stop -Body @{
+                            membershipRuleProcessingState = 'Paused'
+                            description = New-IgaManagedDescription -BaseDescription "Tombstoned retired group: $($staleEntry.value)" -SolutionId $Solution.id -Value $staleEntry.value -ObjectType 'group'
+                        } | Out-Null
+                    }
                 }
+                catch {
+                    # Do not leave an unused mutation allowance on checkpoint failure.
+                    $script:IgaContext.pendingMutationApprovals = $beforeGate
+                    if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
+                    throw 'Retirement was not confirmed. Review the stored intent and exact object before further action.'
+                }
+                $state.PSObject.Properties.Remove('retirementInFlight')
+                $state.retirementHistory = @($state.retirementHistory) + @([pscustomobject]@{
+                    approvalToken = $issued.approvalToken
+                    objectId = $objectId
+                    action = $action
+                    value = $staleEntry.value
+                    completedAt = Get-IgaUtcTimestamp
+                })
             }
-            $state.retirementHistory = @($state.retirementHistory) + @([pscustomobject]@{
-                approvalToken = $approvalToken
-                action = $action
-                value = $staleEntry.value
-                completedAt = $now
-            })
-            [void]$staleEntries.Remove($staleEntry)
+            $script:IgaContext.report.lifecycle.approvedActions.Add($decision) | Out-Null
+            if (-not (Test-IgaPlanOnly)) { continue }
         }
+
+        $staleEntries.Add($staleEntry) | Out-Null
+        Add-IgaLifecycleEntry -SolutionId $Solution.id -Value $staleEntry.value -DisplayName $staleEntry.displayName -StaleSince $staleEntry.staleSince -PendingApproval:$pendingApproval -ApprovalToken $approvalToken -RetirementStatus $retirementStatus -ObjectId $objectId
     }
 
     $state.entries = $activeEntries.ToArray()
@@ -2735,6 +3149,7 @@ function Invoke-IgaAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -2754,6 +3169,7 @@ function Invoke-IgaAttributeGroupSolution {
         return
     }
 
+    Get-IgaSolutionState -SolutionId $Solution.id -PreflightOnly
     $discoveryResult = Resolve-IgaAttributeCandidates -Solution $Solution
     foreach ($suppressedValue in @($discoveryResult.suppressedValues)) {
         Add-IgaSuppressedValue -SolutionId $Solution.id -Value $suppressedValue.value -Reason $suppressedValue.reason -MemberCount $suppressedValue.memberCount
@@ -2782,16 +3198,17 @@ function Invoke-IgaAttributeGroupSolution {
         $membershipRule = "($ruleObject.$ruleProperty -eq `"$escapedAttributeValue`")"
 
         $group = Ensure-IgaGroup -DisplayName $displayName -MailNickname $mailNickname -Description $description -DynamicMembership:$true -MembershipRule $membershipRule -SolutionId $Solution.id -ManagedValue $attributeValue -ManagedObjectType $objectType
+        $excludedProperty = $group.PSObject.Properties['igaManagementExcluded']
+        $excluded = $null -ne $excludedProperty -and [bool]$excludedProperty.Value
         $managedEntries.Add([pscustomobject]@{
             value = $attributeValue
             memberCount = $candidate.memberCount
             displayName = $displayName
             mailNickname = $mailNickname
-            objectId = $group.id
+            objectId = if (-not $excluded -and $group.id -is [string]) { $group.id }
         }) | Out-Null
 
-        $excludedProperty = $group.PSObject.Properties['igaManagementExcluded']
-        if ($null -ne $excludedProperty -and [bool]$excludedProperty.Value) {
+        if ($excluded) {
             continue
         }
 
@@ -2816,6 +3233,7 @@ function Invoke-IgaBridgeAttributeGroupSolution {
         [object]$Foundation,
 
         [Parameter(Mandatory)]
+        [AllowNull()]
         [object]$Catalog,
 
         [Parameter(Mandatory)]
@@ -3122,6 +3540,7 @@ function Get-IgaPimGroupConfig {
                 Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status 'configured' -Target $Solution.id -Message "Eligible $($settings.accessId) access is configured for $($settings.principalObjectIds.Count) explicit principal(s)."
             }
             catch {
+                if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 $status = Get-IgaPimCapabilityStatus -Exception $_.Exception
                 Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status $status -Target $Solution.id -Message $_.Exception.Message
                 Add-IgaWarning -Code "pim-for-groups-$status" -Target $Solution.id -Message $_.Exception.Message
@@ -3233,6 +3652,7 @@ function Invoke-IgaReconciliation {
 
     $foundation = Get-IgaFoundationConfig
     $solutions = Get-IgaSelectedSolutions -Foundation $foundation -RequestedSolutionIds $RequestedSolutionIds
+    $permissionFeatures = Get-IgaSelectionPermissionFeatures -Solutions $solutions
     $script:IgaContext = @{
         planOnly = $PlanOnly
         foundation = $foundation
@@ -3240,6 +3660,7 @@ function Invoke-IgaReconciliation {
         report = New-IgaReport -PlanOnly $PlanOnly -Foundation $foundation -Solutions $solutions -ExecutionMode $ExecutionMode
     }
 
+    $retirementHeld = $false
     $reconciliationLock = $null
     try {
         $reconciliationLock = Enter-IgaReconciliationLock
@@ -3253,6 +3674,14 @@ function Invoke-IgaReconciliation {
             return $script:IgaContext.report
         }
 
+        # Shared bootstrap and catalog reconciliation can mutate before a driver runs.
+        Assert-IgaReconciliationLock -RequireLock
+        foreach ($solution in $solutions) {
+            if ($solution.kind -in 'attribute-group', 'bridge-attribute-group') {
+                Get-IgaSolutionState -SolutionId $solution.id -PreflightOnly
+            }
+        }
+
         $bootstrapReferences = @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapMemberObjectIds') + @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapIdentityReferences')
         $foundation | Add-Member -NotePropertyName resolvedSecureAppBootstrapMemberObjectIds -NotePropertyValue @(Resolve-IgaBootstrapUserReferences -References $bootstrapReferences) -Force
 
@@ -3264,7 +3693,7 @@ function Invoke-IgaReconciliation {
             $foundation | Add-Member -NotePropertyName emergencyGroup -NotePropertyValue $emergencyGroup -Force
         }
 
-        $catalog = Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName
+        $catalog = if ($permissionFeatures.catalog) { Ensure-IgaCatalog -DisplayName $foundation.catalogDisplayName } else { $null }
 
         foreach ($solution in $solutions) {
             Add-IgaOperation -Action 'begin-solution' -Target $solution.id -Details $solution.kind
@@ -3288,7 +3717,7 @@ function Invoke-IgaReconciliation {
                 }
             }
             catch {
-                if ($_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
+                if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaRetirementHeld'] -or $_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
                 Write-Error 'solution_reconciliation_failed' -ErrorAction Continue
             }
@@ -3297,6 +3726,7 @@ function Invoke-IgaReconciliation {
         $script:IgaContext.report.status = if ($script:IgaContext.report.impact.blocked) { 'blocked-impact' } elseif ($script:IgaContext.report.errors.Count -gt 0) { 'partial-failure' } else { 'succeeded' }
     }
     catch {
+        $retirementHeld = [bool]$_.Exception.Data['IgaRetirementHeld']
         $impactBlocked = [bool]$_.Exception.Data['IgaImpactBlocked']
         $script:IgaContext.report.status = if ($impactBlocked) { 'blocked-impact' } else { 'failed' }
         Add-IgaError -Code $(if ($impactBlocked) { 'impact-gate-blocked' } else { 'reconciliation-failed' }) -Message $_.Exception.Message
@@ -3309,14 +3739,14 @@ function Invoke-IgaReconciliation {
                 Write-IgaHealthTelemetry -Report $script:IgaContext.report
                 try {
                     Assert-IgaReconciliationLock
-                    Save-IgaRunReport -Report $script:IgaContext.report
+                    if (-not $retirementHeld) { Save-IgaRunReport -Report $script:IgaContext.report }
                 }
                 catch {
                     if (-not $_.Exception.Data['IgaLeaseLost']) { throw }
                     $script:IgaContext.report.status = 'failed'
                     Add-IgaError -Code 'reconciliation-lease-lost' -Message 'Lease renewal was lost; the run stopped without replacing shared state or the latest report.'
                     Write-IgaHealthTelemetry -Report $script:IgaContext.report
-                    Save-IgaLockObservation -Report $script:IgaContext.report
+                    if (-not $_.Exception.Data['IgaStorageInvalid']) { Save-IgaLockObservation -Report $script:IgaContext.report }
                 }
             }
         }
@@ -3393,4 +3823,4 @@ function Assert-IgaPersistedRunReport {
     }
 }
 
-Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport
+Export-ModuleMember -Function Invoke-IgaReconciliation, Get-IgaLatestRunReport, Get-IgaRuntimeStatus

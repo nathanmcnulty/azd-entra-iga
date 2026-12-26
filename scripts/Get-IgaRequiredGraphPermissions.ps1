@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/modules/IgaCore/IgaPermissions.ps1')
 
 function Get-IgaStringList {
     param([AllowNull()][AllowEmptyString()][string]$Value)
@@ -38,24 +39,20 @@ function Get-IgaRequiredGraphPermissions {
         foreach ($solutionId in @($profile.solutions)) { [void]$enabledIds.Add($solutionId) }
     }
 
-    $permissions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $foundationPermissionsProperty = $foundation.PSObject.Properties['requiredGraphApplicationPermissions']
-    $foundationPermissions = if ($null -eq $foundationPermissionsProperty) { @() } else { @($foundationPermissionsProperty.Value) }
-    foreach ($permission in $foundationPermissions) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$permission)) { [void]$permissions.Add([string]$permission) }
-    }
+    $selected = [System.Collections.Generic.List[object]]::new()
     foreach ($solutionId in $enabledIds) {
         if (-not $solutionMap.ContainsKey($solutionId)) { throw "Unknown solutionId '$solutionId' while resolving Graph permissions." }
-        $solutionPermissionsProperty = $solutionMap[$solutionId].PSObject.Properties['requiredGraphApplicationPermissions']
-        $solutionPermissions = if ($null -eq $solutionPermissionsProperty) { @() } else { @($solutionPermissionsProperty.Value) }
-        foreach ($permission in $solutionPermissions) {
-            if (-not [string]::IsNullOrWhiteSpace([string]$permission)) { [void]$permissions.Add([string]$permission) }
+        $selected.Add($solutionMap[$solutionId])
+    }
+
+    $pimConfigs = @()
+    if (-not [string]::IsNullOrWhiteSpace($PimGroupConfigJson)) {
+        $parsed = ConvertFrom-Json -InputObject $PimGroupConfigJson -Depth 100 -NoEnumerate
+        if ($parsed -isnot [array] -or @($parsed | Where-Object { $null -eq $_ -or $_.GetType() -ne [System.Management.Automation.PSCustomObject] }).Count -gt 0) {
+            throw 'IGA_PIM_GROUP_CONFIG_JSON must be an array of configuration objects.'
         }
+        $pimConfigs = @($parsed)
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($PimGroupConfigJson) -and $PimGroupConfigJson.Trim() -ne '[]') {
-        [void]$permissions.Add('PrivilegedAccess.ReadWrite.AzureADGroup')
-    }
-
-    @($permissions | Sort-Object)
+    @(Get-IgaSelectedGraphPermissions -Foundation $foundation -Solutions $selected.ToArray() -PimGroupConfigs $pimConfigs)
 }

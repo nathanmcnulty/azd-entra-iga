@@ -72,8 +72,11 @@ Assert-IgaTrue 'Graph retry returns result' $retry.result.ok
 
 $module = Import-IgaTestModule
 $lease = Invoke-IgaModule $module {
-    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
-    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state'; reportsContainerName = 'reports' } }
+    Set-Item Function:Get-IgaStorageSettings {
+        @{ mode='blob'; state='state'; reports='reports'; blob='https://account.blob.core.windows.net/'
+           leaseUri='https://account.blob.core.windows.net/state/locks/reconciliation.lock' }
+    }
     $script:webCalls = [System.Collections.Generic.List[object]]::new()
     Set-Item Function:Get-IgaStorageAccessToken { 'token' }
     Set-Item Function:Invoke-WebRequest {
@@ -93,8 +96,11 @@ Assert-IgaEqual 'Blob lease release identifier' $lease.calls[2].leaseId $lease.l
 
 $module = Import-IgaTestModule
 $conflict = Invoke-IgaModule $module {
-    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state' } }
-    $env:AzureWebJobsStorage__blobServiceUri = 'https://account.blob.core.windows.net/'
+    $script:IgaContext = @{ foundation = [pscustomobject]@{ stateContainerName = 'state'; reportsContainerName = 'reports' } }
+    Set-Item Function:Get-IgaStorageSettings {
+        @{ mode='blob'; state='state'; reports='reports'; blob='https://account.blob.core.windows.net/'
+           leaseUri='https://account.blob.core.windows.net/state/locks/reconciliation.lock' }
+    }
     Set-Item Function:Get-IgaStorageAccessToken { 'token' }
     Set-Item Function:Invoke-WebRequest {
         param($Method, $Uri, $Headers)
@@ -109,7 +115,6 @@ $conflict = Invoke-IgaModule $module {
     Enter-IgaReconciliationLock
 }
 Assert-IgaTrue 'Blob lease conflict returns no lock' ($null -eq $conflict)
-Remove-Item Env:AzureWebJobsStorage__blobServiceUri -ErrorAction SilentlyContinue
 
 $module = Import-IgaTestModule
 $ownedDescription = Invoke-IgaModule $module { New-IgaManagedDescription -BaseDescription 'Managed group' -SolutionId 'dynamic-department' -Value 'Finance' }
@@ -201,6 +206,7 @@ $module = Import-IgaTestModule
 $partial = Invoke-IgaModule $module {
     Set-Item Function:Get-IgaFoundationConfig { [pscustomobject]@{ namePrefix='x'; catalogDisplayName='c'; stateContainerName='s'; reportsContainerName='r' } }
     Set-Item Function:Get-IgaSelectedSolutions { @([pscustomobject]@{ id='bad'; kind='attribute-group' }, [pscustomobject]@{ id='good'; kind='secure-app-package' }) }
+    Set-Item Function:Get-IgaSolutionState { }
     Set-Item Function:Enter-IgaReconciliationLock { [pscustomobject]@{ mode='test' } }
     Set-Item Function:Exit-IgaReconciliationLock { param($Lock) }
     Set-Item Function:Ensure-IgaCatalog { [pscustomobject]@{ id='catalog' } }
@@ -332,7 +338,7 @@ $authBicep = Get-Content -Raw -Path (Join-Path $repoRoot 'infra\app\api.bicep')
 $monitoringBicep = Get-Content -Raw -Path (Join-Path $repoRoot 'infra\app\monitoring.bicep')
 Assert-IgaTrue 'Workflow uses managed identity' ($workflowJson -match 'ManagedServiceIdentity')
 Assert-IgaTrue 'Workflow has no function key' ($workflowJson -notmatch 'x-functions-key|functionKey')
-Assert-IgaTrue 'Postdeploy uses bearer token' ($postdeploy -match 'az account get-access-token')
+Assert-IgaTrue 'Postdeploy uses scoped bearer token' ($postdeploy -match 'Get-IgaScopedAccessToken' -and $postdeploy -match 'ExpectedSubscriptionId')
 Assert-IgaTrue 'Postdeploy has no key retrieval' ($postdeploy -notmatch 'functionapp keys list|x-functions-key')
 Assert-IgaTrue 'Postdeploy guards excluded local callers' ($postdeploy -match 'IGA_ALLOW_LOCAL_POSTDEPLOY_CALLER')
 Assert-IgaTrue 'Easy Auth requires authentication' ($authBicep -match 'requireAuthentication: true')
@@ -379,11 +385,11 @@ Assert-IgaThrows 'Future state version rejected' {
 } '*unsupported version 99*'
 
 $module = Import-IgaTestModule
-$approvalToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
-$approvalTokenAgain = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+$approvalToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
+$approvalTokenAgain = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '11111111-1111-1111-1111-111111111111' }
 Assert-IgaEqual 'Retirement approval token is deterministic' $approvalToken $approvalTokenAgain
 Assert-IgaEqual 'Retirement approval token length' $approvalToken.Length 24
-$differentObjectToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '22222222-2222-2222-2222-222222222222' }
+$differentObjectToken = Invoke-IgaModule $module { Get-IgaRetirementApprovalToken -ReportId 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -SolutionId 'dynamic-department' -Value 'Sales' -ObjectId '22222222-2222-2222-2222-222222222222' }
 Assert-IgaTrue 'Retirement approval token binds immutable object ID' ($approvalToken -ne $differentObjectToken)
 
 $module = Import-IgaTestModule
@@ -469,5 +475,33 @@ if ($script:failures.Count -gt 0) {
     $script:failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
     exit 1
 }
+
+$retirementSuite = Join-Path $PSScriptRoot 'IgaRetirement.Tests.ps1'
+if (-not (Test-Path -LiteralPath $retirementSuite -PathType Leaf)) { throw 'Required retirement suite is missing.' }
+# Keep synthetic module replacements out of the core test process.
+$retirementOutput = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $retirementSuite
+$retirementExit = $LASTEXITCODE
+if ($retirementExit -ne 0) { throw "Retirement suite failed with exit code $retirementExit." }
+if (-not ($retirementOutput -cmatch '^IGA retirement offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Retirement suite did not confirm a completed run.'
+}
+$retirementOutput
+
+$suite = Join-Path $PSScriptRoot 'IgaWorkerIdentity.Tests.ps1'
+if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw 'Required worker identity suite is missing.' }
+$result = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $suite
+if ($LASTEXITCODE -ne 0 -or -not ($result -cmatch '^IGA worker identity offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Required worker identity suite failed or did not complete.'
+}
+$result
+
+
+$suite = Join-Path $PSScriptRoot 'IgaStorageBinding.Tests.ps1'
+if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw 'Required storage binding suite is missing.' }
+$result = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $suite
+if ($LASTEXITCODE -ne 0 -or -not ($result -cmatch '^IGA storage binding offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Required storage binding suite failed or did not complete.'
+}
+$result
 
 Write-Host "IgaCore offline tests passed ($script:testCount assertions)."
