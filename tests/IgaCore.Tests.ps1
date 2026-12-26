@@ -201,6 +201,7 @@ $module = Import-IgaTestModule
 $partial = Invoke-IgaModule $module {
     Set-Item Function:Get-IgaFoundationConfig { [pscustomobject]@{ namePrefix='x'; catalogDisplayName='c'; stateContainerName='s'; reportsContainerName='r' } }
     Set-Item Function:Get-IgaSelectedSolutions { @([pscustomobject]@{ id='bad'; kind='attribute-group' }, [pscustomobject]@{ id='good'; kind='secure-app-package' }) }
+    Set-Item Function:Get-IgaSolutionState { }
     Set-Item Function:Enter-IgaReconciliationLock { [pscustomobject]@{ mode='test' } }
     Set-Item Function:Exit-IgaReconciliationLock { param($Lock) }
     Set-Item Function:Ensure-IgaCatalog { [pscustomobject]@{ id='catalog' } }

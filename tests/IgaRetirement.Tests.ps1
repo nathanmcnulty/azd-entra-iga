@@ -30,6 +30,7 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
             return [pscustomobject]@{ value = $script:groups }
         }
         $script:calls.Add([pscustomobject]@{ method=$Method; uri=$Uri; body=$Body })
+        if ($script:reactivation) { return }
         $checkpoint = ($script:blobs[$statePath] | ConvertFrom-Json).retirementInFlight
         Check ($checkpoint.objectId -eq $objectId -and $checkpoint.approvalToken -ceq $script:token) 'checkpoint before dispatch'
         if ($script:failure) { throw $script:failure }
@@ -51,6 +52,7 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
     function Initialize-Fixture([string]$Action = 'delete') {
         $script:IgaReconciliationLock = @{ mode='test' }
         $script:calls = [Collections.Generic.List[object]]::new()
+        $script:reactivation = $false
         $script:failure = ''
         $script:sleeps = $script:saves = $script:lookups = $script:failSave = 0
         $script:foundation = [pscustomobject]@{
@@ -247,6 +249,81 @@ $core = Import-Module (Join-Path $PSScriptRoot '../src/modules/IgaCore/IgaCore.p
     $script:foundation.retirementApprovals = @([pscustomobject]@{approvalToken=$oldToken;action='delete'})
     Start-Run
     Expect-Rejection 'superseded report token'
+
+    # A lost response can leave a real paused group visible in the next discovery.
+    Initialize-Fixture tombstone
+    $group = $script:groups[0]
+    $group.mailNickname = 'test-department-sales'
+    $group | Add-Member groupTypes @('DynamicMembership')
+    $group | Add-Member membershipRule '(user.department -eq "Sales")'
+    $group | Add-Member membershipRuleProcessingState 'On'
+    $script:state.staleEntries[0].mailNickname = $group.mailNickname
+    $script:blobs[$statePath] = $script:state | ConvertTo-Json -Depth 10
+    $script:failure = 'synthetic lost response'
+    try { Update-State } catch { if ($_.Exception.Message -notlike '*Retirement was not confirmed*') { throw } }
+    Check ($script:calls.Count -eq 1 -and $script:calls[0].body.membershipRuleProcessingState -eq 'Paused') 'initial tombstone'
+    $group.membershipRuleProcessingState = 'Paused'
+    $group.description = $script:calls[0].body.description
+    $held = $script:blobs[$statePath]
+    $script:calls.Clear()
+    $script:saves = $script:lookups = 0
+    $script:failure = ''
+    $script:reactivation = $true
+    Start-Run
+    function Resolve-IgaAttributeCandidates {
+        [pscustomobject]@{ suppressedValues=@(); candidates=@([pscustomobject]@{ value='Sales'; memberCount=2 }) }
+    }
+    function Ensure-IgaGroupOwners {}
+    $solution | Add-Member nameSegment 'department'
+    $solution | Add-Member descriptionPrefix 'Department'
+    $solution | Add-Member ruleProperty 'department'
+    $solution | Add-Member enableAccessPackageSync $false
+    function Discover { Invoke-IgaAttributeGroupSolution -Foundation $script:foundation -Catalog $null -Solution $solution }
+    function Expect-Hold([scriptblock]$Action) {
+        $blocked = $false
+        try { & $Action } catch { $blocked = $_.Exception.Message -like '*prior retirement outcome is unresolved*' }
+        Check ($blocked -and !$script:calls.Count -and !$script:lookups -and !$script:saves -and
+            $script:blobs[$statePath] -ceq $held) 'hold before discovery or maintenance, unchanged checkpoint'
+    }
+    Expect-Hold { Discover }
+    $solution | Add-Member targetObjectKeyPath 'id'
+    Expect-Hold { Sync-IgaBridgeDeviceAssignments -Solution $solution }
+
+    # Shared catalog and bootstrap operations must also wait for the selected state.
+    $solution | Add-Member kind 'attribute-group'
+    $solution.enableAccessPackageSync = $true
+    $script:foundation | Add-Member emergencyGroupEnabled $true
+    $script:foundation | Add-Member emergencyGroupNameSegment 'emergency'
+    $script:shared = $script:reads = $script:released = 0
+    function Enter-IgaReconciliationLock { @{ mode='test' } }
+    function Exit-IgaReconciliationLock { $script:released++ }
+    function Get-IgaSelectedSolutions { $solution }
+    function Write-IgaHealthTelemetry {}
+    function Save-IgaRunReport { $script:shared++ }
+    function Ensure-IgaCatalog { $script:shared++ }
+    & {
+        function Ensure-IgaGroup { $script:shared++ }
+        function Invoke-IgaStorageRequest {
+            param($Method,$ContainerName,$BlobName)
+            if ($Method -ne 'GET' -or $BlobName -cne $statePath -or !$script:IgaReconciliationLock) {
+                throw 'Unexpected write, unselected read or pre-lease read'
+            }
+            $script:reads++
+            $script:blobs[$BlobName]
+        }
+        Expect-Hold { Invoke-IgaReconciliation -ExecutionMode discovery }
+        $script:foundation.emergencyGroupEnabled = $false
+        Expect-Hold { Invoke-IgaReconciliation }
+    }
+    Check ($script:reads -eq 2 -and $script:released -eq 2 -and !$script:shared) 'leased selected preflight before shared work'
+    $solution.enableAccessPackageSync = $false
+    $script:blobs[$statePath] = $script:state | ConvertTo-Json -Depth 10
+    $script:IgaReconciliationLock = @{ mode='test' }
+    Start-Run
+    Discover
+    Check ($script:calls.Count -eq 1 -and $script:calls[0].method -eq 'PATCH' -and
+        $script:calls[0].uri -ceq "/beta/groups/$objectId" -and $script:calls[0].body.membershipRuleProcessingState -eq 'On' -and
+        $script:saves -eq 1) 'ordinary discovery still reconciles without a hold'
 
     Write-Host "IGA retirement offline tests passed ($script:checks assertions)."
 }

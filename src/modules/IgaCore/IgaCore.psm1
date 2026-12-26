@@ -1714,10 +1714,19 @@ function Write-IgaPersistedJson {
 function Get-IgaSolutionState {
     param(
         [Parameter(Mandatory)]
-        [string]$SolutionId
+        [string]$SolutionId,
+        [switch]$PreflightOnly
     )
 
     $state = Read-IgaPersistedJson -ContainerName $script:IgaContext.foundation.stateContainerName -BlobName "solutions/$SolutionId.json"
+    # Even a malformed or null marker requires explicit resolution. Check before
+    # migration, discovery, bridge writes or any replacement of this state.
+    if ($null -ne $state -and (Get-IgaObjectPropertyEntry $state 'retirementInFlight').present) {
+        $errorRecord = [InvalidOperationException]::new('A prior retirement outcome is unresolved. Review the exact target and solution state before continuing.')
+        $errorRecord.Data['IgaRetirementHeld'] = $true
+        throw $errorRecord
+    }
+    if ($PreflightOnly) { return }
     if ($null -ne $state) {
         $versionProperty = $state.PSObject.Properties['version']
         $version = if ($null -ne $versionProperty) { [int]$versionProperty.Value } else { 1 }
@@ -2624,9 +2633,6 @@ function Update-IgaAttributeSolutionState {
     $now = Get-IgaUtcTimestamp
     $retirementGraceDays = [int]$script:IgaContext.foundation.retirementGraceDays
 
-    if ($null -ne $state.PSObject.Properties['retirementInFlight']) {
-        throw 'A prior retirement outcome is unresolved. Review the exact target and solution state before continuing.'
-    }
     $approvals = $null
     $priorEntries = @($state.entries) + @($state.staleEntries)
     $priorByValue = @{}
@@ -2969,6 +2975,7 @@ function Invoke-IgaAttributeGroupSolution {
         return
     }
 
+    Get-IgaSolutionState -SolutionId $Solution.id -PreflightOnly
     $discoveryResult = Resolve-IgaAttributeCandidates -Solution $Solution
     foreach ($suppressedValue in @($discoveryResult.suppressedValues)) {
         Add-IgaSuppressedValue -SolutionId $Solution.id -Value $suppressedValue.value -Reason $suppressedValue.reason -MemberCount $suppressedValue.memberCount
@@ -3458,6 +3465,7 @@ function Invoke-IgaReconciliation {
         report = New-IgaReport -PlanOnly $PlanOnly -Foundation $foundation -Solutions $solutions -ExecutionMode $ExecutionMode
     }
 
+    $retirementHeld = $false
     $reconciliationLock = $null
     try {
         $reconciliationLock = Enter-IgaReconciliationLock
@@ -3469,6 +3477,14 @@ function Invoke-IgaReconciliation {
             Write-IgaHealthTelemetry -Report $script:IgaContext.report
             Save-IgaLockObservation -Report $script:IgaContext.report
             return $script:IgaContext.report
+        }
+
+        # Shared bootstrap and catalog reconciliation can mutate before a driver runs.
+        Assert-IgaReconciliationLock -RequireLock
+        foreach ($solution in $solutions) {
+            if ($solution.kind -in 'attribute-group', 'bridge-attribute-group') {
+                Get-IgaSolutionState -SolutionId $solution.id -PreflightOnly
+            }
         }
 
         $bootstrapReferences = @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapMemberObjectIds') + @(Get-IgaOptionalObjectPropertyValue -InputObject $foundation -PropertyName 'secureAppBootstrapIdentityReferences')
@@ -3506,7 +3522,7 @@ function Invoke-IgaReconciliation {
                 }
             }
             catch {
-                if ($_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
+                if ($_.Exception.Data['IgaRetirementHeld'] -or $_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
                 Write-Error 'solution_reconciliation_failed' -ErrorAction Continue
             }
@@ -3515,6 +3531,7 @@ function Invoke-IgaReconciliation {
         $script:IgaContext.report.status = if ($script:IgaContext.report.impact.blocked) { 'blocked-impact' } elseif ($script:IgaContext.report.errors.Count -gt 0) { 'partial-failure' } else { 'succeeded' }
     }
     catch {
+        $retirementHeld = [bool]$_.Exception.Data['IgaRetirementHeld']
         $impactBlocked = [bool]$_.Exception.Data['IgaImpactBlocked']
         $script:IgaContext.report.status = if ($impactBlocked) { 'blocked-impact' } else { 'failed' }
         Add-IgaError -Code $(if ($impactBlocked) { 'impact-gate-blocked' } else { 'reconciliation-failed' }) -Message $_.Exception.Message
@@ -3527,7 +3544,7 @@ function Invoke-IgaReconciliation {
                 Write-IgaHealthTelemetry -Report $script:IgaContext.report
                 try {
                     Assert-IgaReconciliationLock
-                    Save-IgaRunReport -Report $script:IgaContext.report
+                    if (-not $retirementHeld) { Save-IgaRunReport -Report $script:IgaContext.report }
                 }
                 catch {
                     if (-not $_.Exception.Data['IgaLeaseLost']) { throw }

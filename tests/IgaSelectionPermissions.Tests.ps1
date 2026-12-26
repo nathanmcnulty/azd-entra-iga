@@ -77,6 +77,7 @@ foreach ($case in @('group-plan','group-apply','bridge-discovery','sync','secure
         param($Case)
         $script:selectionCase = $Case
         $script:catalogCalls = 0; $script:reportCalls = 0; $script:exitCalls = 0; $script:groupCalls = 0
+        Set-Item Function:Get-IgaSolutionState { }
         Set-Item Function:Enter-IgaReconciliationLock { [pscustomobject]@{ fixture = $true } }
         Set-Item Function:Assert-IgaReconciliationLock { }
         Set-Item Function:Exit-IgaReconciliationLock { param($Lock) $script:exitCalls++ }
