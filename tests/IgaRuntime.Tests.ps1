@@ -48,6 +48,8 @@ function Invoke-RuntimeRequest {
 }
 $originalMode = $env:IGA_STAGED_PILOT_MODE
 $originalClient = $env:IGA_MANAGED_IDENTITY_CLIENT_ID
+$originalPrincipal = $env:IGA_MANAGED_IDENTITY_PRINCIPAL_ID
+$originalTenant = $env:IGA_MANAGED_IDENTITY_TENANT_ID
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('iga-runtime-test-' + [guid]::NewGuid().ToString('N'))
 try {
     foreach ($mode in @($null, 'false', 'TRUE ')) {
@@ -98,9 +100,10 @@ try {
     Assert-Runtime ($global:igaRuntimeCalls.Count -eq 0) 'diagnostic has no workload calls'
     Assert-Runtime ($global:igaRuntimeResponse.Body -notmatch 'ModuleBase|[A-Z]:\\|/home/|tenant|token') 'receipt omits paths and identities'
     Assert-Runtime (@($response.PSObject.Properties).Count -eq 7) 'bounded receipt shape'
-    Assert-Runtime (-not (& $core { $script:GraphConnected })) 'diagnostic does not mark Graph authenticated'
+    Assert-Runtime (-not (& $core { $script:IgaGraphSession })) 'diagnostic does not mark Graph authenticated'
 
     $sdkModule = & $core { Get-Module Microsoft.Graph.Authentication }
+    & $core { Assert-IgaGraphSdk (Get-Module Microsoft.Graph.Authentication) }
     foreach ($binding in @(
         @{ Version = [version]'0.0'; Base = $sdkModule.ModuleBase },
         @{ Version = $sdkModule.Version; Base = 'unrelated-module' },
@@ -158,6 +161,8 @@ try {
     }
     Assert-Runtime ($global:igaRuntimeCalls.Count -eq 0) 'failures have no workload calls'
     $core = Import-Module $corePath -Force -PassThru
+    $env:IGA_MANAGED_IDENTITY_PRINCIPAL_ID = '22222222-2222-4222-8222-222222222222'
+    $env:IGA_MANAGED_IDENTITY_TENANT_ID = '33333333-3333-4333-8333-333333333333'
     $env:IGA_MANAGED_IDENTITY_CLIENT_ID = '11111111-1111-4111-8111-111111111111'
     & $core {
         $script:runtimeOriginalImporter = (Get-Command Import-IgaGraphModule).ScriptBlock
@@ -166,6 +171,15 @@ try {
             & $script:runtimeOriginalImporter
         }
         $registerAuthenticationStubs = {
+            # These commands deliberately replace the SDK. Check real bindings separately.
+            function script:Assert-IgaGraphSdk {}
+            function script:Get-MgContext {
+                [pscustomobject]@{
+                    ClientId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID; ManagedIdentityId=$env:IGA_MANAGED_IDENTITY_CLIENT_ID
+                    TenantId=$env:IGA_MANAGED_IDENTITY_TENANT_ID; AuthType='ManagedIdentity'
+                    TokenCredentialType='ManagedIdentity'; ContextScope='Process'; Environment='Global'
+                }
+            }
             function script:Set-MgRequestContext {
                 param($MaxRetry, $ClientTimeout)
                 if ($MaxRetry -ne 0 -or $ClientTimeout -ne 20) { throw 'Unexpected request settings.' }
@@ -180,19 +194,22 @@ try {
         & $registerAuthenticationStubs
         Connect-IgaGraph
         Connect-IgaGraph
-        Remove-Item Function:Set-MgRequestContext, Function:Connect-MgGraph
+        Remove-Item Function:Set-MgRequestContext, Function:Connect-MgGraph, Function:Get-MgContext
         $diagnostic = Get-IgaRuntimeStatus
-        if ($diagnostic.status -ne 'succeeded' -or $script:GraphConnected) { throw 'SDK diagnostic reload left stale connection state.' }
+        if ($diagnostic.status -ne 'succeeded' -or $script:IgaGraphSession) { throw 'SDK diagnostic reload left stale connection state.' }
         & $registerAuthenticationStubs
-        Connect-IgaGraph
-        Connect-IgaGraph
+        $blocked = $false
+        try { Connect-IgaGraph } catch { $blocked = [bool]$_.Exception.Data['IgaGraphInvalid'] }
+        if (-not $blocked) { throw 'Diagnostic reload did not stop the active worker.' }
     }
-    Assert-Runtime (($global:igaRuntimeCalls -join ',') -eq 'import,request-settings,connect,import,import,request-settings,connect') 'ordinary connection caches until actual diagnostic reload, then reconnects once with the selected identity/retry settings'
+    Assert-Runtime (($global:igaRuntimeCalls -join ',') -eq 'import,request-settings,connect,import') 'diagnostic reload invalidates the cached session without reconnecting'
     Write-Host "IGA runtime-only checks passed ($script:checks assertions; actual HTTP entrypoint and real SDK import)."
 }
 finally {
     $env:IGA_STAGED_PILOT_MODE = $originalMode
     $env:IGA_MANAGED_IDENTITY_CLIENT_ID = $originalClient
+    $env:IGA_MANAGED_IDENTITY_PRINCIPAL_ID = $originalPrincipal
+    $env:IGA_MANAGED_IDENTITY_TENANT_ID = $originalTenant
     if (Test-Path $fixture) {
         $resolved = [IO.Path]::GetFullPath($fixture)
         $prefix = Join-Path ([IO.Path]::GetTempPath()) 'iga-runtime-test-'

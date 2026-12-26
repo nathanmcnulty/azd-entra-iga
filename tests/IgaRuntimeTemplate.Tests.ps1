@@ -46,6 +46,21 @@ if ($powerShellRuntimes.Count -ne 1) { throw "Expected exactly one compiled Powe
 if ($powerShellRuntimes[0].version -cne '7.6') { throw "Expected compiled PowerShell runtime 7.6; found '$($powerShellRuntimes[0].version)'." }
 $apiModules = @($template.resources | Where-Object { $_.type -ceq 'Microsoft.Resources/deployments' -and $_.name -ceq 'reconciler' })
 if ($apiModules.Count -ne 1) { throw 'Expected exactly one compiled reconciler deployment.' }
+$worker = $apiModules[0].properties.parameters
+$settings = $worker.appSettings.value
+$attachment = $worker.identityId.value
+$site = @($apiModules[0].properties.template.resources | Where-Object { $_.name -ceq 'site' })
+$ids = $site[0].properties.parameters.managedIdentities.value.userAssignedResourceIds
+$identity = @($template.resources | Where-Object { $_.name -ceq 'managedIdentity' })
+if ($ids.Count -ne 1 -or $ids[0] -cne "[parameters('identityId')]" -or
+    $attachment -cnotlike "*'managedIdentity'*outputs.resourceId.value*" -or
+    $settings.IGA_MANAGED_IDENTITY_CLIENT_ID -cne $attachment.Replace('.outputs.resourceId.', '.outputs.clientId.') -or
+    $worker.identityClientId.value -cne $settings.IGA_MANAGED_IDENTITY_CLIENT_ID -or
+    $settings.IGA_MANAGED_IDENTITY_PRINCIPAL_ID -cne $attachment.Replace('.outputs.resourceId.', '.outputs.principalId.') -or
+    $identity.Count -ne 1 -or $identity[0].properties.parameters.name.value -cne "[variables('resolvedManagedIdentityName')]" -or
+    $settings.IGA_MANAGED_IDENTITY_TENANT_ID -cnotmatch "'Microsoft\.ManagedIdentity/userAssignedIdentities', variables\('resolvedManagedIdentityName'\)\), '[^']+'\)\.tenantId\]$") {
+    throw 'Worker identity settings must follow the attached Function UAMI.'
+}
 $authSettings = @($apiModules[0].properties.template.resources | Where-Object { $_.type -ceq 'Microsoft.Web/sites/config' -and $_.name -clike '*authsettingsV2*' })
 if ($authSettings.Count -ne 1) { throw 'Expected exactly one compiled Function authentication configuration.' }
 $siteDependency = "[resourceId('Microsoft.Resources/deployments', 'site')]"

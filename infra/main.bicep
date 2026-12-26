@@ -222,6 +222,12 @@ module managedIdentity 'br/public:avm/res/managed-identity/user-assigned-identit
   }
 }
 
+// Read the tenant of the same UAMI attached to the Function.
+resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  scope: rg
+  name: resolvedManagedIdentityName
+}
+
 module logicAppIdentity 'br/public:avm/res/managed-identity/user-assigned-identity:0.4.1' = {
   name: 'logicAppIdentity'
   scope: rg
@@ -347,6 +353,7 @@ module api './app/api.bicep' = {
       IGA_FUNCTION_AUTH_AUDIENCE: igaFunctionAuthAudience
       IGA_MANAGED_IDENTITY_PRINCIPAL_ID: managedIdentity.outputs.principalId
       IGA_MANAGED_IDENTITY_CLIENT_ID: managedIdentity.outputs.clientId
+      IGA_MANAGED_IDENTITY_TENANT_ID: workerIdentity.properties.tenantId
       IGA_DISCOVERY_SCHEDULE: igaDiscoverySchedule
       IGA_MAINTENANCE_SCHEDULE: igaReconcileSchedule
       IGA_STATE_CONTAINER_NAME: igaStateContainerName

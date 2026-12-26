@@ -1,7 +1,10 @@
 Set-StrictMode -Version Latest
 
 $script:IgaContext = $null
-$script:GraphConnected = $false
+# All worker runspaces share the SDK session. Serialize imports, connection and dispatch.
+$script:IgaGraphGate = [string]::Intern('IgaCore.Graph.Session')
+$script:IgaGraphSession = $null
+$script:IgaGraphInvalid = $false
 $script:IgaStorageToken = $null
 $script:IgaStorageTokenExpiresAt = [datetime]::MinValue
 $script:IgaReconciliationLock = $null
@@ -964,19 +967,17 @@ function Get-IgaRetryAfterSeconds {
 }
 
 function Import-IgaGraphModule {
-    # A reload must not leave a prior workload connection marked as current.
-    $script:GraphConnected = $false
-    $modulesRoot = Split-Path $PSScriptRoot -Parent
-    $graphModuleRoot = Join-Path $modulesRoot 'Microsoft.Graph.Authentication'
-    $graphModuleManifest = Get-ChildItem -Path $graphModuleRoot -Filter 'Microsoft.Graph.Authentication.psd1' -Recurse |
-        Sort-Object FullName |
-        Select-Object -First 1
-
-    if ($null -eq $graphModuleManifest) {
-        throw 'Unable to locate the vendored Microsoft.Graph.Authentication module.'
+    [Threading.Monitor]::Enter($script:IgaGraphGate)
+    try {
+        [AppDomain]::CurrentDomain.SetData($script:IgaGraphGate, [guid]::NewGuid().ToString('N'))
+        if ($null -ne $script:IgaGraphSession) {
+            $script:IgaGraphSession = $null
+            $script:IgaGraphInvalid = $true
+        }
+        $manifest = Join-Path (Split-Path $PSScriptRoot -Parent) 'Microsoft.Graph.Authentication/2.38.0/Microsoft.Graph.Authentication.psd1'
+        Import-Module -Name $manifest -Force -PassThru -ErrorAction Stop
     }
-
-    Import-Module $graphModuleManifest.FullName -Force -PassThru
+    finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
 }
 
 function Get-IgaRuntimeStatus {
@@ -988,7 +989,7 @@ function Get-IgaRuntimeStatus {
         throw 'Runtime validation could not establish the vendored Graph module.'
     }
     $module = $modules[0]
-    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext') {
+    foreach ($name in 'Connect-MgGraph', 'Invoke-MgGraphRequest', 'Set-MgRequestContext', 'Get-MgContext') {
         $command = Get-Command -Name $name -ErrorAction Stop
         if ($command.Version -ne $module.Version -or $command.Module.ModuleBase -cne $module.ModuleBase) {
             throw 'Graph authentication command binding does not match the vendored module.'
@@ -1005,22 +1006,87 @@ function Get-IgaRuntimeStatus {
     }
 }
 
+function Get-IgaWorkerIdentity {
+    $values = @{}
+    foreach ($field in 'CLIENT','PRINCIPAL','TENANT') {
+        $value = [Environment]::GetEnvironmentVariable("IGA_MANAGED_IDENTITY_${field}_ID")
+        $id = [guid]::Empty
+        if ($value -notmatch '^[a-fA-F0-9-]{36}\z' -or
+            -not [guid]::TryParseExact($value, 'D', [ref]$id) -or $id -eq [guid]::Empty) {
+            throw 'The attached worker identity configuration is incomplete or invalid.'
+        }
+        $values[$field] = $id.ToString('D')
+    }
+    [pscustomobject]$values
+}
+
+function Assert-IgaGraphSdk {
+    param($Module)
+    $loaded = @(Get-Module Microsoft.Graph.Authentication)
+    if ($loaded.Count -ne 1 -or -not [object]::ReferenceEquals($loaded[0], $Module) -or
+        $Module.Version -ne [version]'2.38.0') { throw 'Worker SDK changed.' }
+    foreach ($name in 'Connect-MgGraph','Set-MgRequestContext','Get-MgContext','Invoke-MgGraphRequest') {
+        $command = Get-Command $name -ErrorAction Stop
+        if (-not [object]::ReferenceEquals($command.Module, $Module)) { throw 'Worker command binding changed.' }
+    }
+}
+
+function Assert-IgaGraphSession {
+    $session = $script:IgaGraphSession
+    $current = Get-IgaWorkerIdentity
+    if ($session.epoch -cne [AppDomain]::CurrentDomain.GetData($script:IgaGraphGate) -or
+        $session.client -cne $current.client -or $session.tenant -cne $current.tenant -or
+        $session.principal -cne $current.principal) { throw 'Worker configuration changed.' }
+    Assert-IgaGraphSdk $session.module
+    $context = Get-MgContext -ErrorAction Stop
+    if ($null -eq $context -or $context -is [array]) { throw 'Expected one worker context.' }
+    # The SDK reports a selector and client, not the ARM service principal ID.
+    $expected = @{
+        ManagedIdentityId = $session.client
+        ClientId = $session.client
+        TenantId = $session.tenant
+        AuthType = 'ManagedIdentity'
+        TokenCredentialType = 'ManagedIdentity'
+        ContextScope = 'Process'
+        Environment = 'Global'
+    }
+    foreach ($field in $expected.Keys) {
+        $entry = Get-IgaObjectPropertyEntry $context $field
+        $value = $entry.value
+        if ($entry.ambiguous -or ($value -isnot [string] -and $value -isnot [enum] -and $value -isnot [guid]) -or
+            -not [string]::Equals([string]$value, $expected[$field], [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Unexpected worker context.'
+        }
+    }
+}
+
 function Connect-IgaGraph {
-    if ($script:GraphConnected) {
-        return
+    [Threading.Monitor]::Enter($script:IgaGraphGate)
+    try {
+        if ($script:IgaGraphInvalid) { throw 'Worker session invalidated.' }
+        if ($null -eq $script:IgaGraphSession) {
+            # Snapshot the ARM settings as scalar strings. Never retain a mutable SDK context.
+            $identity = Get-IgaWorkerIdentity
+            $module = Import-IgaGraphModule
+            Assert-IgaGraphSdk $module
+            $epoch = [AppDomain]::CurrentDomain.GetData($script:IgaGraphGate)
+            Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 -ErrorAction Stop | Out-Null
+            Connect-MgGraph -Identity -ClientId $identity.client -ContextScope Process -Environment Global -NoWelcome -ErrorAction Stop | Out-Null
+            $script:IgaGraphSession = @{
+                client=$identity.client; principal=$identity.principal; tenant=$identity.tenant
+                module=$module; epoch=$epoch
+            }
+        }
+        Assert-IgaGraphSession
     }
-
-    Import-IgaGraphModule | Out-Null
-    Set-MgRequestContext -MaxRetry 0 -ClientTimeout 20 | Out-Null
-
-    if (-not [string]::IsNullOrWhiteSpace($env:IGA_MANAGED_IDENTITY_CLIENT_ID)) {
-        Connect-MgGraph -Identity -ClientId $env:IGA_MANAGED_IDENTITY_CLIENT_ID -NoWelcome | Out-Null
+    catch {
+        $script:IgaGraphSession = $null
+        $script:IgaGraphInvalid = $true
+        $failure = [InvalidOperationException]::new('Worker Graph identity or session could not be verified. Reconciliation stopped.')
+        $failure.Data['IgaGraphInvalid'] = $true
+        throw $failure
     }
-    else {
-        Connect-MgGraph -Identity -NoWelcome | Out-Null
-    }
-
-    $script:GraphConnected = $true
+    finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
 }
 
 function Invoke-IgaGraphRequest {
@@ -1038,20 +1104,32 @@ function Invoke-IgaGraphRequest {
     )
 
     Assert-IgaGraphMutationWasGated -Method $Method -Uri $Uri
-    Connect-IgaGraph
-    $maxAttempts = if ($NoRetry) { 1 } else { 5 }
+    $maxAttempts = if ($NoRetry -or $Method -ne 'GET') { 1 } else { 5 }
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-        Assert-IgaReconciliationLock -RequireLock:($Method.ToUpperInvariant() -in @('POST', 'PATCH', 'PUT', 'DELETE'))
         try {
-            if ($PSBoundParameters.ContainsKey('Body')) {
-                $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject
+            [Threading.Monitor]::Enter($script:IgaGraphGate)
+            try {
+                Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
+                Connect-IgaGraph
+                Assert-IgaReconciliationLock -RequireLock:($Method -ne 'GET')
+                try {
+                    if ($PSBoundParameters.ContainsKey('Body')) {
+                        $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -Body $Body -OutputType PSObject -ErrorAction Stop
+                    }
+                    else { $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject -ErrorAction Stop }
+                }
+                finally {
+                    # Reject drift even on a failed dispatch, before retry or acknowledgement.
+                    Connect-IgaGraph
+                    Assert-IgaReconciliationLock
+                }
+                return $result
             }
-            else { $result = Invoke-MgGraphRequest -Method $Method -Uri $Uri -OutputType PSObject }
-            Assert-IgaReconciliationLock
-            return $result
+            finally { [Threading.Monitor]::Exit($script:IgaGraphGate) }
         }
         catch {
+            if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
             $statusCode = $null
             $retryAfterSeconds = $null
             $responseStatusCodeProperty = $_.Exception.PSObject.Properties['ResponseStatusCode']
@@ -1168,6 +1246,7 @@ function Resolve-IgaBootstrapUserReferences {
             }
         }
         catch {
+            if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
             Add-IgaIdentityResolution -Reference $reference -ReferenceType $referenceType -Status 'unresolved' -Message $_.Exception.Message
         }
     }
@@ -2773,7 +2852,7 @@ function Update-IgaAttributeSolutionState {
                 catch {
                     # Do not leave an unused mutation allowance on checkpoint failure.
                     $script:IgaContext.pendingMutationApprovals = $beforeGate
-                    if ($_.Exception.Data['IgaLeaseLost']) { throw }
+                    if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                     throw 'Retirement was not confirmed. Review the stored intent and exact object before further action.'
                 }
                 $state.PSObject.Properties.Remove('retirementInFlight')
@@ -3346,6 +3425,7 @@ function Get-IgaPimGroupConfig {
                 Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status 'configured' -Target $Solution.id -Message "Eligible $($settings.accessId) access is configured for $($settings.principalObjectIds.Count) explicit principal(s)."
             }
             catch {
+                if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 $status = Get-IgaPimCapabilityStatus -Exception $_.Exception
                 Add-IgaCapabilityResult -Capability 'pim-for-groups' -Status $status -Target $Solution.id -Message $_.Exception.Message
                 Add-IgaWarning -Code "pim-for-groups-$status" -Target $Solution.id -Message $_.Exception.Message
@@ -3522,7 +3602,7 @@ function Invoke-IgaReconciliation {
                 }
             }
             catch {
-                if ($_.Exception.Data['IgaRetirementHeld'] -or $_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
+                if ($_.Exception.Data['IgaGraphInvalid'] -or $_.Exception.Data['IgaRetirementHeld'] -or $_.Exception.Data['IgaImpactBlocked'] -or $_.Exception.Data['IgaLeaseLost']) { throw }
                 Add-IgaError -Code 'solution-reconciliation-failed' -Target $solution.id -Message $_.Exception.Message
                 Write-Error 'solution_reconciliation_failed' -ErrorAction Continue
             }

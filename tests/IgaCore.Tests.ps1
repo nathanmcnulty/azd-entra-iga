@@ -481,4 +481,13 @@ if (-not ($retirementOutput -cmatch '^IGA retirement offline tests passed \([1-9
     throw 'Retirement suite did not confirm a completed run.'
 }
 $retirementOutput
+
+$suite = Join-Path $PSScriptRoot 'IgaWorkerIdentity.Tests.ps1'
+if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw 'Required worker identity suite is missing.' }
+$result = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File $suite
+if ($LASTEXITCODE -ne 0 -or -not ($result -cmatch '^IGA worker identity offline tests passed \([1-9][0-9]* assertions\)\.$')) {
+    throw 'Required worker identity suite failed or did not complete.'
+}
+$result
+
 Write-Host "IgaCore offline tests passed ($script:testCount assertions)."
