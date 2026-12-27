@@ -43,7 +43,7 @@ $module = Import-Module $corePath -Force -PassThru
     $script:IgaReconciliationLock = $null
 }
 # Validate the module can import from a clean checkout without authentication.
-$manifest = Join-Path (Split-Path $PSScriptRoot -Parent) 'src/modules/Microsoft.Graph.Authentication/2.38.0/Microsoft.Graph.Authentication.psd1'
+$manifest = Join-Path (Split-Path $PSScriptRoot -Parent) 'src/modules/Microsoft.Graph.Authentication/2.42.0/Microsoft.Graph.Authentication.psd1'
 Import-Module $manifest -Force -ErrorAction Stop
-if ((Get-Module Microsoft.Graph.Authentication).Version -ne [version]'2.38.0') { throw 'Vendored Graph module import selected the wrong version.' }
+if ((Get-Module Microsoft.Graph.Authentication).Version -ne [version]'2.42.0') { throw 'Vendored Graph module import selected the wrong version.' }
 Write-Host 'Finite lease loss and vendored module import checks passed.'

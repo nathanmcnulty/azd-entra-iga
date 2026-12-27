@@ -17,7 +17,7 @@ if ($versionDirectories.Count -ne 1) {
 }
 
 $files = @(
-    Get-ChildItem -LiteralPath $versionDirectories[0].FullName -File -Recurse |
+    Get-ChildItem -LiteralPath $versionDirectories[0].FullName -File -Recurse -Force |
         Sort-Object { $_.FullName.Substring($ModuleRoot.Length + 1).Replace('\', '/') } |
         ForEach-Object {
             [ordered]@{
