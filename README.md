@@ -115,3 +115,32 @@ This removes the Azure Function, managed identities, workflows, storage, monitor
 ## Security
 
 The Function managed identity can hold broad Microsoft Graph application permissions. Select the smallest profile, keep bootstrap and emergency memberships empty unless required, use plan-only reconciliation before writes, protect storage and reports, and never treat a display-name match as proof of ownership.
+
+## Local template upgrades
+
+From the initialized project's root, use the helper from a separate trusted
+Git checkout of the approved target. The checkout must have both version tags.
+Use versions that match the installed source and approved target.
+
+```powershell
+../upstream/scripts/Update-Solution.ps1 -Source ../upstream -From v0.1.0 -To v0.1.1
+```
+
+Review the preview and migration notes before repeating with `-Apply`.
+The helper updates project source and preserves `.azure/`, local reports,
+and GitHub workflows. Follow [Operations](docs/operations.md) before
+any deployment or recovery operation. An installation without a verified
+source tag needs manual review.
+
+To prepare update metadata, check out the exact approved tag and confirm the
+version in `azure.yaml` matches it. Set `NOTES` to the migration guidance.
+Choose `routine`, `permissions`, `configuration`, `both`, or `review` when
+uncertain, including changes to host-specific configuration.
+
+```powershell
+$env:NOTES = '<release and migration guidance>'
+python3 scripts/solution_release.py 0.1.1 (git rev-parse HEAD) review > azd-solution-update.json
+```
+
+The generator describes the previous stable release when one exists. Attach
+the notice through the approved release process for the same tag.

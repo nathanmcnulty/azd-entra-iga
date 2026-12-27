@@ -2,7 +2,7 @@
 
 name: azd-entra-iga
 metadata:
-  template: azd-entra-iga@0.1.0
+  template: azd-entra-iga@0.1.1
 infra:
   provider: bicep
 services:
